@@ -4,20 +4,27 @@ local leap = require("leap")
 vim.keymap.set({ "n", "x", "o" }, "s", "<Plug>(leap)")
 vim.keymap.set("n", "S", "<Plug>(leap-from-window)")
 
--- Remote operations
-vim.keymap.set({ "n", "o" }, "gs", "<Plug>(leap-remote)")
-vim.keymap.set({ "n", "o" }, "gS", "<Plug>(leap-remote-linewise)")
-vim.keymap.set({ "o" }, "gR", "<Plug>(leap-remote-line)")
-vim.keymap.set({ "x", "o" }, "ar", "<Plug>(leap-remote-text-object)")
-vim.keymap.set({ "x", "o" }, "ir", "<Plug>(leap-remote-inner-text-object)")
+vim.keymap.set("x", "x", function() require('leap').visit({ jumper = false }) end, { desc = "Exchange regions"})
+-- Exchange 2 arguments
+vim.keymap.set("n", "X", function()
+  vim.cmd("normal viayf,wviapF,bviap")
+end, { desc = "Exchange arguments" })
 
--- Auto-paste after remote yank
+-- Remote operations
+vim.keymap.set({ "n", "o", "x" }, "gs", "<Plug>(leap-visit)")
+vim.keymap.set({ "o" }, "rr", "<Plug>(leap-visit-line)")
+
+-- Auto-paste after yank remote
 vim.api.nvim_create_autocmd("User", {
-  pattern = "RemoteOperationDone",
-  group = vim.api.nvim_create_augroup("LeapRemote", {}),
+  pattern = "VisitDone",
+  group = vim.api.nvim_create_augroup("LeapVisit", {}),
   callback = function(event)
-    if vim.v.operator == "y" and event.data.register == '"' then
-      vim.cmd("normal! p")
+    local started_from_visual = event.data.mode:match('^[vV\22]')
+    if
+        (vim.v.operator == "y" or started_from_visual)
+        and event.data.register:match('[+"]')
+    then
+        vim.cmd("normal! p")
     end
   end,
 })
@@ -83,8 +90,6 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
     end)
   end,
 })
-
-
 
 -- Jump to lines
 vim.keymap.set({ "n", "x", "o" }, "|", function()

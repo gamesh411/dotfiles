@@ -4,6 +4,8 @@ local map = vim.keymap.set
 map("v", "K", ":m '<-2<cr>gv=gv", { silent = true, desc = "Move selection up" })
 map("v", "J", ":m '>+1<cr>gv=gv", { silent = true, desc = "Move selection down" })
 
+map("n", "gf", "gF", { desc = "Go to File with source location" })
+
 map("n", "<C-d>", "<C-d>zz", { desc = "Scroll down (centered)" })
 map("n", "<C-u>", "<C-u>zz", { desc = "Scroll up (centered)" })
 map("n", "n", "nzzzv", { desc = "Next match (centered)" })
@@ -19,6 +21,7 @@ map("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear search highlight" })
 map({ "n", "v" }, ";", ":", { desc = "Command mode" })
 
 map({ "n", "i" }, "<C-s>", "<cmd>w<cr>", { desc = "Save" })
+map("x", "<C-s>", "<Esc><cmd>w<cr>", { desc = "Save" })
 map({ "n", "i" }, "<D-s>", "<cmd>w<cr>", { desc = "Save" })
 
 -- Window / terminal / session / buffer UI is owned by the host editor
@@ -36,15 +39,7 @@ map("n", "<C-S-j>", "<cmd>resize -3<cr>", { desc = "Resize down" })
 map("n", "<C-S-h>", "<cmd>vertical resize -3<cr>", { desc = "Resize left" })
 map("n", "<C-S-l>", "<cmd>vertical resize +3<cr>", { desc = "Resize right" })
 
-map("n", "]q", "<cmd>cnext<cr>zz", { desc = "Next quickfix" })
-map("n", "[q", "<cmd>cprev<cr>zz", { desc = "Prev quickfix" })
-
-map("n", "]b", "<cmd>bnext<cr>", { desc = "Next buffer" })
-map("n", "[b", "<cmd>bprev<cr>", { desc = "Prev buffer" })
 map("n", "<leader>bd", "<cmd>bdelete<cr>", { desc = "Delete buffer" })
-
-map("n", "]d", function() vim.diagnostic.jump({ count = 1 }) end, { desc = "Next diagnostic" })
-map("n", "[d", function() vim.diagnostic.jump({ count = -1 }) end, { desc = "Prev diagnostic" })
 
 map("n", "<leader>tv", "<cmd>vsplit | terminal<cr>", { desc = "Terminal (vertical)" })
 map("n", "<leader>th", "<cmd>split | terminal<cr>", { desc = "Terminal (horizontal)" })
@@ -71,25 +66,5 @@ end, { desc = "Reload config" })
 map("n", "<C-q>", "<cmd>q<cr>", { desc = "Quit" })
 map("n", "<leader>Q", "<cmd>qa!<cr>", { desc = "Quit all (no save)" })
 
-map("n", "<leader>sr", function()
-  local name = vim.fn.getcwd():gsub("/", "_")
-  local path = vim.fn.stdpath("data") .. "/sessions/" .. name .. ".vim"
-  if vim.fn.filereadable(path) == 1 then
-    vim.cmd("source " .. vim.fn.fnameescape(path))
-  else
-    vim.notify("No session for this directory", vim.log.levels.WARN)
-  end
-end, { desc = "Restore session (cwd)" })
-
-map("n", "<leader>ss", function()
-  local cwd = vim.fn.getcwd()
-  if cwd == "/" or cwd == vim.env.HOME then
-    vim.notify("Skipping session save for " .. cwd, vim.log.levels.WARN)
-    return
-  end
-  local dir = vim.fn.stdpath("data") .. "/sessions"
-  vim.fn.mkdir(dir, "p")
-  local name = cwd:gsub("/", "_")
-  vim.cmd("mksession! " .. vim.fn.fnameescape(dir .. "/" .. name .. ".vim"))
-  vim.notify("Session saved")
-end, { desc = "Save session (cwd)" })
+map("n", "<leader>sr", function() require("session").restore() end, { desc = "Restore session (cwd)" })
+map("n", "<leader>ss", function() require("session").save() end, { desc = "Save session (cwd)" })

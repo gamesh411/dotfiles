@@ -41,7 +41,6 @@ telescope.setup({
   },
 })
 
-telescope.load_extension("undo")
 telescope.load_extension("fzf")
 
 -- Keymaps
@@ -53,7 +52,10 @@ map("n", "<leader>fb", builtin.buffers, { desc = "Buffers" })
 map("n", "<leader>fh", builtin.help_tags, { desc = "Help tags" })
 map("n", "<leader>fr", builtin.oldfiles, { desc = "Recent files" })
 map("n", "<leader>fd", builtin.diagnostics, { desc = "Diagnostics" })
-map("n", "<leader>fu", "<cmd>Telescope undo<cr>", { desc = "Undo tree" })
+map("n", "<leader>fu", function()
+  vim.cmd.packadd("nvim.undotree")
+  require("undotree").open()
+end, { desc = "Undo tree" })
 map("n", "<leader>/", builtin.current_buffer_fuzzy_find, { desc = "Fuzzy find in buffer" })
 map("n", "<leader>fS", builtin.lsp_document_symbols, { desc = "Document symbols" })
 map("n", "<leader>fw", builtin.lsp_dynamic_workspace_symbols, { desc = "Workspace symbols" })

@@ -1,8 +1,16 @@
 // Codex rollout adapter. Extraction and capture policy stay in ai-brain.
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+// T3 Code archives a finished child session at once, so by the time this
+// detached miner runs the rollout has often left the dated sessions tree.
+export function locateTranscript(path, archive = join(homedir(), '.codex/archived_sessions')) {
+  if (existsSync(path)) return path;
+  const archived = join(archive, basename(path));
+  return existsSync(archived) ? archived : path;
+}
 
 export function readSession(path, hook) {
   const events = [], fallback = [];
@@ -40,7 +48,7 @@ export function readSession(path, hook) {
 async function main() {
   const hook = JSON.parse(readFileSync(0, 'utf8'));
   if (!hook || typeof hook.transcript_path !== 'string') return;
-  const session = readSession(hook.transcript_path, hook);
+  const session = readSession(locateTranscript(hook.transcript_path), hook);
   if (!session || session.messages.length < 6) return;
   const moduleOf = name => import(pathToFileURL(join(homedir(), 'projects/ai-brain/scripts/miner', name)).href);
   const {loadEnv} = await moduleOf('env.ts');

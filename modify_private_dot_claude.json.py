@@ -25,15 +25,28 @@ typing.cast(io.TextIOWrapper, sys.stdout).reconfigure(encoding="utf-8", newline=
 # Expanded here rather than left as a literal "~": these args are passed
 # straight to execve with no shell, so a tilde would resolve to a path like
 # $CWD/~/projects and the server would fail to start on every platform.
-DESIRED_MCP_SERVERS = {
-    "open-brain": {
-        # Claude Code writes this key itself; omitting it leaves permanent drift.
-        "type": "stdio",
+if sys.platform == "win32":
+    # The launcher is a POSIX shell script; Windows keeps the npx form.
+    OPEN_BRAIN_COMMAND = {
         "command": "npx",
         "args": [
             "tsx",
             os.path.normpath(os.path.expanduser("~/projects/ai-brain/mcp/src/index.ts")),
         ],
+    }
+else:
+    # Every client starts the server through the same launcher, which finds
+    # node itself, so no client config has to carry a node path.
+    OPEN_BRAIN_COMMAND = {
+        "command": os.path.expanduser("~/.local/bin/open-brain-mcp"),
+        "args": [],
+    }
+
+DESIRED_MCP_SERVERS = {
+    "open-brain": {
+        # Claude Code writes this key itself; omitting it leaves permanent drift.
+        "type": "stdio",
+        **OPEN_BRAIN_COMMAND,
         "env": {"OPEN_BRAIN_CLIENT": "claude"},
     },
 }

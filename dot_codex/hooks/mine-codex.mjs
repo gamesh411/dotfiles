@@ -6,10 +6,15 @@ import { pathToFileURL } from 'node:url';
 
 // T3 Code archives a finished child session at once, so by the time this
 // detached miner runs the rollout has often left the dated sessions tree.
-export function locateTranscript(path, archive = join(homedir(), '.codex/archived_sessions')) {
-  if (existsSync(path)) return path;
+export function readTranscript(path, hook, archive = join(homedir(), '.codex/archived_sessions')) {
   const archived = join(archive, basename(path));
-  return existsSync(archived) ? archived : path;
+  try {
+    return readSession(existsSync(path) ? path : archived, hook);
+  } catch (error) {
+    // The move can also land between the check and the read.
+    if (error.code !== 'ENOENT' || !existsSync(archived)) throw error;
+    return readSession(archived, hook);
+  }
 }
 
 export function readSession(path, hook) {
@@ -48,12 +53,12 @@ export function readSession(path, hook) {
 async function main() {
   const hook = JSON.parse(readFileSync(0, 'utf8'));
   if (!hook || typeof hook.transcript_path !== 'string') return;
-  const session = readSession(locateTranscript(hook.transcript_path), hook);
+  const session = readTranscript(hook.transcript_path, hook);
   if (!session || session.messages.length < 6) return;
   const moduleOf = name => import(pathToFileURL(join(homedir(), 'projects/ai-brain/scripts/miner', name)).href);
   const {loadEnv} = await moduleOf('env.ts');
   const {projectOf} = await moduleOf('cursor.ts');
-  const {renderTranscript} = await moduleOf('transcript.ts');
+  const {renderTranscript, withoutInjectedContext} = await moduleOf('transcript.ts');
   const {EXTRACTOR_VERSION, extractCandidates, labelFor} = await moduleOf('extract.ts');
   const {minedSessions, captureThought, recordMined, searchNeighbours} = await moduleOf('ledger.ts');
   // The judge, project hint and ledger rules live in ai-brain's shared loop, so
@@ -67,7 +72,10 @@ async function main() {
   if ((await minedSessions(corpus, EXTRACTOR_VERSION)).has(session.id)) return;
   const project = projectOf(session.cwd || '') || '(unattributed)';
   const validFrom = new Date(session.endedAt).toISOString();
-  const name = session.messages.find(m => m.role === 'user')?.text.slice(0, 120) || '(untitled)';
+  // Codex opens a rollout with the AGENTS.md files as a user turn; the name is the first thing the user said.
+  // An ai-brain checkout older than this adapter has no such filter, and then names as before.
+  const spoken = withoutInjectedContext?.(session.messages) ?? session.messages;
+  const name = spoken.find(m => m.role === 'user')?.text.slice(0, 120) || '(untitled)';
   const candidates = await extractCandidates({apiKey,
     transcript: renderTranscript(session.messages), project: labelFor(project),
     conversationName: name, date: validFrom.slice(0, 10)});

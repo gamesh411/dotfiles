@@ -7,4 +7,7 @@ alwaysApply: true
 
 {{ includeTemplate ".chezmoitemplates/delegation-hint.md" . }}
 
-{{ includeTemplate ".chezmoitemplates/guidelines-general.md" . | replaceAllRegex "(?m)^###" "##" -}}
+{{ includeTemplate ".chezmoitemplates/guidelines-general.md" . | replaceAllRegex "(?m)^###" "##" }}
+## Coding excellence
+
+{{ includeTemplate ".chezmoitemplates/guidelines-coding.md" . -}}

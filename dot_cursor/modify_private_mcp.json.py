@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start Cursor's Open Brain server through the shared launcher, keeping its other servers.
+"""Start Cursor's Open Brain server through the shared launcher, keeping everything else as it is.
 
 The .py extension is what picks the interpreter on Windows, which has no shebang
 support; chezmoi strips it from the target name on every platform.
@@ -22,11 +22,20 @@ if sys.platform == "win32":
 
 current = json.loads(raw) if raw.strip() else {}
 servers = current.setdefault("mcpServers", {})
-servers["open-brain"] = {
-    **servers.get("open-brain", {}),
-    "command": os.path.expanduser("~/.local/bin/open-brain-mcp"),
-    "args": [],
+launcher = {"command": os.path.expanduser("~/.local/bin/open-brain-mcp"), "args": []}
+old_default = {
+    "command": "npx",
+    "args": ["tsx", os.path.normpath(os.path.expanduser("~/projects/ai-brain/mcp/src/index.ts"))],
 }
+entry = servers.get("open-brain")
+if entry is None:
+    servers["open-brain"] = launcher
+elif {key: entry.get(key) for key in old_default} == old_default:
+    # Only the entry this setup used to write is moved; anything else is the user's own.
+    entry.update(launcher)
+else:
+    sys.stdout.write(raw)
+    sys.exit(0)
 # Cursor rewrites this file itself; keep its indentation and final newline so
 # an apply changes the launcher lines and nothing else.
 indented = re.search(r"^( +)\S", raw, re.M)

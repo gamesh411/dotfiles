@@ -9,26 +9,24 @@ POINTER = {{ includeTemplate ".chezmoitemplates/delegation-hint.md" . | toJson }
 GUIDELINES = {{ includeTemplate ".chezmoitemplates/guidelines.md" . | toJson }}
 GUIDELINES_START = "<!-- shared-guidelines:start -->"
 GUIDELINES_END = "<!-- shared-guidelines:end -->"
-SECTIONS = (
-    ("delegation", "<!-- shared-delegation:start -->", "<!-- shared-delegation:end -->"),
-    ("guidelines", GUIDELINES_START, GUIDELINES_END),
-)
-
-
-def strip_managed(current, name, start, end):
-    if start in current or end in current:
-        if current.count(start) != 1 or current.count(end) != 1:
-            raise ValueError(f"Expected exactly one managed {name} section")
-        pattern = r"(?ms)^" + re.escape(start) + r"\n.*?^" + re.escape(end) + r"[ \t]*(?:\n|$)"
-        current, count = re.subn(pattern, "", current)
-        if count != 1:
-            raise ValueError(f"Malformed managed {name} section")
-    return current
+START = "<!-- shared-delegation:start -->"
+END = "<!-- shared-delegation:end -->"
 
 
 def merge(current):
-    for section in SECTIONS:
-        current = strip_managed(current, *section)
+    if START in current or END in current:
+        if current.count(START) != 1 or current.count(END) != 1:
+            raise ValueError("Expected exactly one managed delegation section")
+        pattern = r"(?ms)^" + re.escape(START) + r"\n.*?^" + re.escape(END) + r"[ \t]*(?:\n|$)"
+        current, count = re.subn(pattern, "", current)
+        if count != 1:
+            raise ValueError("Malformed managed delegation section")
+    # The guidelines are only ever written straight after the hint. The same
+    # markers further down are the user's own text, such as a quoted example.
+    if current.lstrip("\n").startswith(GUIDELINES_START):
+        _, closed, current = current.partition(GUIDELINES_END)
+        if not closed:
+            raise ValueError("Expected exactly one managed guidelines section")
     shared = POINTER.rstrip() + "\n\n" + GUIDELINES_START + "\n" + GUIDELINES.rstrip() + "\n" + GUIDELINES_END
     # Keep any machine-local instructions and make the shared sections the first content.
     return shared + "\n\n" + current.lstrip("\n")

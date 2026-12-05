@@ -18,6 +18,11 @@ direct_args = [(repo / "node_modules/tsx/dist/cli.mjs").as_posix(), (repo / "mcp
 launcher = (Path.home() / ".local/bin/open-brain-mcp").as_posix() if os.name == "posix" else None
 
 
+def toml_string(value):
+    # JSON string syntax is valid TOML; keep non-ASCII characters readable.
+    return json.dumps(value, ensure_ascii=False)
+
+
 def use_launcher(text):
     """Point an entry that starts node directly at the launcher.
 
@@ -27,8 +32,9 @@ def use_launcher(text):
     table = re.search(r"(?ms)^\[mcp_servers\.open-brain\]\n(.*?)(?=^\[|\Z)", text)
     if not table:
         return text
-    body = re.sub(r"(?m)^command[ \t]*=.*$", "command = " + json.dumps(launcher), table.group(1), count=1)
-    body = re.sub(r"(?m)^args[ \t]*=.*$", "args = []", body, count=1)
+    # Callables, because a home path may hold characters a replacement template would interpret.
+    body = re.sub(r"(?m)^command[ \t]*=.*$", lambda _: "command = " + toml_string(launcher), table.group(1), count=1)
+    body = re.sub(r"(?ms)^args[ \t]*=[ \t]*\[.*?\][ \t]*$", lambda _: "args = []", body, count=1)
     rewritten = text[:table.start(1)] + body + text[table.end(1):]
     try:
         entry = tomllib.loads(rewritten)["mcp_servers"]["open-brain"]
@@ -41,12 +47,12 @@ def use_launcher(text):
 blocks = []
 entry = servers.get("open-brain")
 if entry is None:
-    command = json.dumps(launcher) if launcher else '"node"'
+    command = toml_string(launcher) if launcher else '"node"'
     blocks.append(
         '[mcp_servers.open-brain]\n'
         f'command = {command}\n'
-        f'args = {json.dumps([] if launcher else direct_args)}\n'
-        f'cwd = {json.dumps(repo.as_posix())}\n'
+        f'args = {json.dumps([] if launcher else direct_args, ensure_ascii=False)}\n'
+        f'cwd = {toml_string(repo.as_posix())}\n'
         'startup_timeout_sec = 30\n'
         '[mcp_servers.open-brain.env]\n'
         'OPEN_BRAIN_CLIENT = "codex"\n'

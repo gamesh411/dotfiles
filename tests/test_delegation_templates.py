@@ -80,14 +80,12 @@ class DelegationTemplatesTest(unittest.TestCase):
         for sentence in (
             "Never use the em dash character (U+2014).",
             "Search **before** you form a plan on an unfamiliar project, not after you get stuck.",
+            "Read the surrounding code before editing it.",
             "One task, one thread: this loop covers most work.",
         ):
             for client, text in (("claude", claude), ("codex", codex), ("cursor", cursor), ("kiro", kiro)):
                 with self.subTest(client=client, sentence=sentence):
                     self.assertEqual(text.count(sentence), 1)
-        for client, text in (("claude", claude), ("codex", codex), ("kiro", kiro)):
-            with self.subTest(client=client):
-                self.assertEqual(text.count("Read the surrounding code before editing it."), 1)
 
     def test_no_instruction_surface_contains_the_em_dash_it_forbids(self):
         sources = [path for path in ROOT.rglob("*.tmpl") if ".git" not in path.parts and "nvim" not in path.parts]
@@ -136,6 +134,15 @@ class DelegationTemplatesTest(unittest.TestCase):
             self.assertEqual(first.count("<!-- shared-guidelines:start -->"), 1)
             self.assertLess(first.index("<!-- shared-guidelines:end -->"), first.index(local))
             self.assertIn("AGENT_DELEGATION_DEPTH=1", first)
+
+    def test_codex_modifier_leaves_markers_quoted_in_local_text_alone(self):
+        fence = "`" * 3
+        local = ("Local documentation:\n" + fence + "md\n<!-- shared-guidelines:start -->\nKEEP: project policy\n"
+                 "<!-- shared-guidelines:end -->\n" + fence + "\n")
+        first = self.codex_instructions(local)
+        self.assertIn(local, first)
+        self.assertEqual(self.codex_instructions(first), first)
+        self.assertEqual(first.count("One task, one thread: this loop covers most work."), 1)
 
     def test_codex_modifier_rejects_malformed_markers(self):
         with tempfile.TemporaryDirectory() as td:

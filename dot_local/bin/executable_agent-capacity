@@ -576,7 +576,7 @@ def human_summary(report):
     return "\n".join(lines)
 
 
-def brief_summary(report):
+def brief_summary(report, inside_t3=False):
     """One line for a SessionStart hook: live headroom per provider plus a suggested worker per task class.
 
     Leads skipped delegation because nothing in the session showed spare capacity,
@@ -614,7 +614,9 @@ def brief_summary(report):
             + ". Suggested workers: " + "; ".join(suggestions)
             + ". Quality tier first, then the pool with the most unused allowance; this applies to native subagent"
             + " spawns too. Prefer an unverified higher-tier route unless a check shows it constrained;"
-            + " choose manually where none is automatic, per the shared delegation policy.")
+            + " choose manually where none is automatic, per the shared delegation policy."
+            # T3 Code forbids falling back to worker CLIs, so the route has to be named here.
+            + (" Inside T3 Code, dispatch with delegate_task." if inside_t3 else ""))
 
 
 def positive_timeout(value):
@@ -673,7 +675,7 @@ def main():
         report["routing"] = recommendations(report, args.task, args.reserve_percent)
     if args.brief:
         report["routing_by_task"] = {task: recommendations(report, task, args.reserve_percent) for task in TASKS}
-        print(brief_summary(report))
+        print(brief_summary(report, inside_t3=bool(os.environ.get("T3CODE_THREAD_ID"))))
     else:
         print(json.dumps(report, indent=2, allow_nan=False) if args.json else human_summary(report))
     return 0

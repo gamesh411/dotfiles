@@ -1,0 +1,24 @@
+#!/bin/sh
+# One launch command for every client's Open Brain MCP entry.
+# Desktop-launched clients start without the shell's PATH, and a client config
+# that pins a versioned node path instead breaks on the next Node upgrade.
+set -eu
+
+REPO="${OPEN_BRAIN_REPO:-$HOME/projects/ai-brain}"
+
+node_bin=$(command -v node || true)
+if [ -z "$node_bin" ]; then
+  newest_nvm=$(ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1)
+  for candidate in "$newest_nvm" /opt/homebrew/bin/node /usr/local/bin/node; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+      node_bin=$candidate
+      break
+    fi
+  done
+fi
+if [ -z "$node_bin" ]; then
+  echo "open-brain-mcp: node not found on PATH, under ${NVM_DIR:-~/.nvm}, in /opt/homebrew/bin or in /usr/local/bin" >&2
+  exit 127
+fi
+
+exec "$node_bin" "$REPO/node_modules/tsx/dist/cli.mjs" "$REPO/mcp/src/index.ts" "$@"

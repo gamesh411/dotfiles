@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agentic workflow section in dot_claude/CLAUDE.md leans on treehouse
+# The agentic workflow in .chezmoitemplates/guidelines-workflow.md leans on treehouse
 # (pooled git worktrees for parallel agents), so a machine without it cannot
 # follow the documented loop. Runs on every apply rather than run_onchange_ so a machine self-heals
 # if the binaries are ever removed; the command -v probe keeps the

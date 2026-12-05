@@ -12,11 +12,16 @@
     },
 {{ end }}
     "open-brain": {
+{{- if eq .chezmoi.os "windows" }}
       "command": "node",
       "args": [
         {{ joinPath $repo "node_modules/tsx/dist/cli.mjs" | toJson }},
         {{ joinPath $repo "mcp/src/index.ts" | toJson }}
       ],
+{{- else }}
+      "command": {{ joinPath .chezmoi.homeDir ".local/bin/open-brain-mcp" | toJson }},
+      "args": [],
+{{- end }}
       "env": {
         "OPEN_BRAIN_CLIENT": "kiro"
       }

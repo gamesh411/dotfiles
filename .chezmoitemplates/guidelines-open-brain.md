@@ -1,13 +1,6 @@
----
-description: Use Open Brain for durable personal/project context across chats
-alwaysApply: true
----
-
-# Open Brain
-
 You have MCP tools: `brain_search`, `brain_recent`, `brain_stats`, `brain_capture`, `brain_revise`, `brain_forget`.
 
-## When to search
+### When to search
 
 Search **before** you form a plan on an unfamiliar project, not after you get stuck.
 A brain read once the assumptions are already made cannot change them, which is the whole point of having one.
@@ -17,7 +10,7 @@ Search returns nothing when nothing is relevant, so an empty result is informati
 
 Skip search for pure general knowledge, one-off trivia, or when the user already pasted full context.
 
-## When to capture
+### When to capture
 
 **Capture without asking.** Do not offer, do not propose, do not interrupt the work to negotiate a memory.
 Three properties make a silent write safe, and they are the reason this policy changed:
@@ -41,7 +34,10 @@ Most sessions produce zero or one durable memory, and zero is a correct answer.
 
 Always name the project in the capture body, and set `source` so the entry can be traced back to the session that produced it.
 
-## Trust and validity
+Subagents capture too, under the same rules.
+A subagent that found the trap is the one that should write it down; reporting it upward and hoping the caller stores it loses most of them.
+
+### Trust and validity
 
 Set `trust` honestly: `vouched` only when the user approved this exact wording, `agent_inferred` when produced with no human in the loop, `agent_asserted` (the default) for everything else.
 It is a filter, never a ranking signal, so an inflated tier hides a weak thought rather than promoting it.
@@ -49,7 +45,7 @@ It is a filter, never a ranking signal, so an inflated tier hides a weak thought
 If the thought was already true before this session, set `valid_from` to when it became true.
 Leave it alone otherwise.
 
-## When capture is refused
+### When capture is refused
 
 `brain_capture` refuses a thought near-identical to an existing one and returns the id it collided with.
 That is the system enforcing "correct, do not argue" - revise the existing thought instead.
@@ -58,7 +54,7 @@ Only pass `force` when the two really are separate memories that happen to read 
 A successful capture may also return `neighbours`.
 Those are related, not duplicates; check whether one of them should have been revised before you move on.
 
-## When to correct instead of capture
+### When to correct instead of capture
 
 If a retrieved thought is **wrong, stale, or misleading**, do not capture a second thought that argues with it - search will keep returning both and the reader has to notice the contradiction.
 
@@ -71,6 +67,6 @@ Always ask before revising or forgetting, and quote the thought you mean so the 
 Adding a thought is additive and reversible; retiring one destroys the version that was there.
 Never guess an id - take it from `brain_search` / `brain_recent`.
 
-## Never capture
+### Never capture
 
 Secrets, API keys, passwords, OTP codes, private keys, connection strings with credentials.

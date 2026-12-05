@@ -1,0 +1,20 @@
+# Targets this repository used to manage. Chezmoi leaves a target in place when
+# its source is deleted, so each retirement is listed here once.
+
+# The guidelines now reach Codex through ~/.codex/AGENTS.md; this copy only
+# made Claude Code load the same text twice.
+AGENTS.md
+
+# Removed upstream, or unused with nothing referring to them.
+.agents/skills/resolving-merge-conflicts
+.agents/skills/writing-great-skills
+.agents/skills/find-skills
+.agents/skills/open-brain-migrate
+.claude/skills/resolving-merge-conflicts
+.claude/skills/writing-great-skills
+.claude/skills/find-skills
+.claude/skills/open-brain-migrate
+.kiro/skills/resolving-merge-conflicts
+.kiro/skills/writing-great-skills
+.kiro/skills/find-skills
+.kiro/skills/open-brain-migrate

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Manage the shared delegation section while retaining machine-local instructions."""
+"""Manage the shared delegation and guideline sections while retaining machine-local instructions."""
 import re
 import sys
 
+POINTER = {{ includeTemplate ".chezmoitemplates/delegation-hint.md" . | toJson }}
+# Codex starts project instruction discovery at the Git root, so a guidelines
+# file in the home directory is never read from a repository below it.
+GUIDELINES = {{ includeTemplate ".chezmoitemplates/guidelines.md" . | toJson }}
+GUIDELINES_START = "<!-- shared-guidelines:start -->"
+GUIDELINES_END = "<!-- shared-guidelines:end -->"
 START = "<!-- shared-delegation:start -->"
 END = "<!-- shared-delegation:end -->"
-POINTER = {{ includeTemplate ".chezmoitemplates/delegation-hint.md" . | toJson }}
 
 
 def merge(current):
@@ -16,8 +21,15 @@ def merge(current):
         current, count = re.subn(pattern, "", current)
         if count != 1:
             raise ValueError("Malformed managed delegation section")
-    # Keep any machine-local instructions and make the shared hint the first content.
-    return POINTER.rstrip() + "\n\n" + current.lstrip("\n")
+    # The guidelines are only ever written straight after the hint. The same
+    # markers further down are the user's own text, such as a quoted example.
+    if current.lstrip("\n").startswith(GUIDELINES_START):
+        _, closed, current = current.partition(GUIDELINES_END)
+        if not closed:
+            raise ValueError("Expected exactly one managed guidelines section")
+    shared = POINTER.rstrip() + "\n\n" + GUIDELINES_START + "\n" + GUIDELINES.rstrip() + "\n" + GUIDELINES_END
+    # Keep any machine-local instructions and make the shared sections the first content.
+    return shared + "\n\n" + current.lstrip("\n")
 
 
 if __name__ == "__main__":

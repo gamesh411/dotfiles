@@ -39,6 +39,7 @@ Done when every worker part has a provider, model and effort.
 ## 3. Dispatch
 
 Follow "Dispatch and accept" in `DELEGATION.md` for the brief, the `DELEGATED_WORKER` marker, sandboxing and file ownership.
+Inside T3 Code, dispatch through `delegate_task`; elsewhere use a native subagent or a CLI recipe.
 Read each policy file once per session, and read `DELEGATION-CLI.md` only when dispatching a CLI worker.
 Launch independent workers in parallel, at most four native subagents at a time, and keep working on lead parts meanwhile.
 

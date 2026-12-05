@@ -62,11 +62,10 @@ class UpdaterTests(unittest.TestCase):
     def plan(self, runner=None, os_name="posix"):
         # Fake executables stand in for the real tools, so the POSIX planning
         # rules are checkable on any host; only the Windows test opts out.
-        return updater.plan(which=self.paths.get, runner=runner or self.runner, home=self.root,
-                            os_name=os_name)
+        return updater.plan(which=self.paths.get, runner=runner or self.runner, os_name=os_name)
 
     def test_npm_batch_only_installed_supported_active_packages(self):
-        for package in ("@earendil-works/pi-coding-agent", "gh-axi", "tasks-axi"):
+        for package in ("gnhf", "gh-axi", "tasks-axi"):
             self.npm_package(package)
         self.packages.update({"npm": {}, "corepack": {}, "pyright": {}})
         report = self.plan()
@@ -75,7 +74,7 @@ class UpdaterTests(unittest.TestCase):
         argv = report["actions"][0]["argv"]
         self.assertEqual(argv[:3], [self.paths["npm"], "install", "--global"])
         self.assertEqual(set(argv[3:]), {name + "@latest" for name in (
-            "@earendil-works/pi-coding-agent", "gh-axi", "tasks-axi")})
+            "gnhf", "gh-axi", "tasks-axi")})
         self.assertTrue(all(timeout <= 20 for _, timeout in self.calls))
 
     def test_npm_inventory_with_problem_entries_still_updates_owned_tools(self):
@@ -112,13 +111,13 @@ class UpdaterTests(unittest.TestCase):
         brew.touch()
         self.binary("codex", prefix / "Caskroom/codex/999.0/codex")
         self.binary("claude", prefix / "Caskroom/claude-code/999.0/claude")
-        self.binary("opencode", prefix / "Cellar/opencode/999.0/bin/opencode")
+        self.binary("treehouse", prefix / "Cellar/treehouse/999.0/bin/treehouse")
         report = self.plan()
         self.assertEqual(report["manual"], [])
         commands = [row["argv"] for row in report["actions"]]
         self.assertEqual(commands, [[str(brew), "update"],
                                    [str(brew), "upgrade", "--cask", "claude-code", "codex"],
-                                   [str(brew), "upgrade", "--formula", "opencode"]])
+                                   [str(brew), "upgrade", "--formula", "treehouse"]])
         self.assertTrue(all(row["requires"] == report["actions"][0]["id"]
                             for row in report["actions"][1:]))
 
@@ -293,30 +292,6 @@ class UpdaterTests(unittest.TestCase):
         report = self.plan(os_name="nt")
         self.assertEqual(report["actions"], [])
         self.assertIn("windows_shims_unverified", report["manual"][0]["reason"])
-
-    def test_firstmate_clean_checkout_with_upstream_gets_ff_only_pull(self):
-        (self.root / "firstmate/.git").mkdir(parents=True)
-        git = self.binary("git")
-
-        def runner(argv, timeout):
-            self.calls.append((argv, timeout))
-            return result(stdout="origin/main\n" if "rev-parse" in argv else "")
-
-        report = self.plan(runner=runner)
-        self.assertEqual(report["manual"], [])
-        self.assertEqual(report["actions"][0]["argv"],
-                         [str(git), "-C", str(self.root / "firstmate"), "pull", "--ff-only"])
-        self.assertFalse(any("pull" in argv or "fetch" in argv for argv, _ in self.calls))
-
-    def test_firstmate_dirty_or_missing_upstream_requires_manual_action(self):
-        (self.root / "firstmate/.git").mkdir(parents=True)
-        self.binary("git")
-        for dirty, upstream_ok in ((True, True), (False, False)):
-            def runner(argv, timeout):
-                return result(ok=upstream_ok, stdout="origin/main") if "rev-parse" in argv else result(stdout=" M README.md" if dirty else "")
-            report = self.plan(runner=runner)
-            self.assertEqual(report["actions"], [])
-            self.assertEqual(report["manual"][0]["reason"], "checkout_dirty_or_upstream_unavailable")
 
 
 if __name__ == "__main__":

@@ -13,12 +13,10 @@ import sys
 
 
 NPM_TOOLS = {
-    "@earendil-works/pi-coding-agent": "pi", "@mariozechner/pi-coding-agent": "pi",
     "gnhf": "gnhf", "gh-axi": "gh-axi",
     "lavish-axi": "lavish-axi", "chrome-devtools-axi": "chrome-devtools-axi",
     "tasks-axi": "tasks-axi", "@openai/codex": "codex",
-    "@anthropic-ai/claude-code": "claude", "@google/gemini-cli": "gemini",
-    "@github/copilot": "copilot", "opencode-ai": "opencode",
+    "@anthropic-ai/claude-code": "claude",
 }
 NATIVE_TOOLS = ("cursor-agent", "treehouse", "kiro-cli")
 
@@ -76,8 +74,7 @@ def brew_owner(path):
     return None
 
 
-def plan(which=shutil.which, runner=run, resolve=lambda path: Path(path).resolve(), home=None,
-         os_name=None):
+def plan(which=shutil.which, runner=run, resolve=lambda path: Path(path).resolve(), os_name=None):
     if (os.name if os_name is None else os_name) != "posix":
         return {"mode": "plan", "actions": [], "manual": [
             {"tool": "platform", "reason": "posix_updater_required_windows_shims_unverified"}],
@@ -153,20 +150,6 @@ def plan(which=shutil.which, runner=run, resolve=lambda path: Path(path).resolve
         for kind, packages in sorted(groups.items()):
             actions.append({"id": "brew-" + str(index) + kind, "tools": sorted(packages),
                             "requires": update_id, "argv": [brew, "upgrade", kind] + sorted(packages)})
-    firstmate = (Path.home() if home is None else Path(home)) / "firstmate"
-    if (firstmate / ".git").exists():
-        git = which("git")
-        if git:
-            status = runner([git, "-C", str(firstmate), "status", "--porcelain"], 15)
-            upstream = runner([git, "-C", str(firstmate), "rev-parse", "--abbrev-ref",
-                               "--symbolic-full-name", "@{upstream}"], 15)
-            if status["ok"] and not status["stdout"].strip() and upstream["ok"] and upstream["stdout"].strip():
-                actions.append({"id": "firstmate", "tools": ["firstmate"],
-                                "argv": [git, "-C", str(firstmate), "pull", "--ff-only"]})
-            else:
-                problem("firstmate", "checkout_dirty_or_upstream_unavailable")
-        else:
-            problem("firstmate", "git_unavailable")
     return {"mode": "plan", "actions": actions, "manual": manual, "commands_exited_successfully": False}
 
 

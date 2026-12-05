@@ -46,13 +46,16 @@ def _natural(value):
 
 
 def _model_version(value):
-    match = re.search(r"(?:gpt-|grok-)(\d+(?:\.\d+)*)-", value)
+    match = re.search(r"(?:gpt-|grok-)(\d+(?:\.\d+)*)(?:-|$)", value)
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
 
 def _cursor_effort(model_id):
-    match = re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*-(low|medium|high|xhigh)-fast", model_id)
-    return match.group(1) if match else None
+    match = re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*(?:-(low|medium|high|xhigh)-fast)?", model_id)
+    if not match:
+        return None
+    # Grok Build lists the bare model and takes the effort as a flag, so the wanted effort is always on offer.
+    return match.group(1) or CURSOR_EFFORT
 
 
 def _auth_failure(provider):
@@ -151,7 +154,8 @@ def _scoped_windows(provider, entry, family):
             continue
         scope = raw.get("scope")
         if provider["provider"] == "cursor":
-            applies = scope == "cursor_models" if family == "grok_fast" else False
+            # The older CLI reported a pool per model class; Grok Build reports one figure for the plan.
+            applies = scope in ("cursor_models", "all_models") if family == "grok_fast" else False
         else:
             model_id = raw.get("model_id")
             # A machine model ID takes precedence over a display label.
@@ -247,7 +251,7 @@ def _candidates(provider):
                 yield entry, match.group(1), True
     elif name == "cursor":
         for entry in entries:
-            if re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*-(?:[a-z]+-)*fast", entry["id"]):
+            if re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*(?:-(?:[a-z]+-)*fast)?", entry["id"]):
                 yield entry, "grok_fast", True
             elif entry["id"] in ("auto", "router"):
                 yield entry, "router", True

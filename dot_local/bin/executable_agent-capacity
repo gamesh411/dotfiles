@@ -189,11 +189,76 @@ def parse_auth(raw, provider):
     }
 
 
+MODEL_ID = r"[A-Za-z0-9][A-Za-z0-9._:/\[\],=+\-]*"
+DESCRIBED_MODEL_ROW = re.compile(r"^\s*(?:[*>•›]\s*)?(" + MODEL_ID + r")\s+-\s+(.+)$")
+# Grok Build, which the Cursor CLI became, lists a bare id per bullet with its markers in parentheses.
+BARE_MODEL_ROW = re.compile(r"^\s*[-*]\s+(" + MODEL_ID + r")((?:\s+\([^)]*\))*)\s*$")
+
+
+def parse_about_auth(raw):
+    """Grok Build has no advertised status command; its account field holds an address only when signed in."""
+    if not isinstance(raw, dict):
+        raise ProbeError("invalid_response")
+    email = raw.get("userEmail")
+    signed_in = isinstance(email, str) and "@" in email
+    return {
+        "status": "authenticated" if signed_in else "unauthenticated" if "userEmail" in raw else "unknown",
+        "source": "cursor-agent about --json",
+        "network_access_verified": None,
+    }
+
+
+def period_minutes(period, resets_at):
+    """Length of the usage period ending at `resets_at`, so routing can compare spending with an even pace."""
+    if period in ("daily", "weekly"):
+        return 1440 if period == "daily" else 10080
+    if period != "monthly":
+        return None
+    try:
+        end = datetime.fromisoformat(resets_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    year, month = (end.year, end.month - 1) if end.month > 1 else (end.year - 1, 12)
+    for day in range(end.day, 27, -1):
+        # A period ending on the 31st started on the last day the month before has.
+        try:
+            return (end - end.replace(year=year, month=month, day=day)).total_seconds() / 60
+        except ValueError:
+            continue
+    return (end - end.replace(year=year, month=month)).total_seconds() / 60
+
+
+def parse_cli_usage(raw):
+    """Plan usage as Grok Build's own `usage --json` reports it for the signed-in account."""
+    if not isinstance(raw, dict):
+        raise ProbeError("invalid_response")
+    if raw.get("status") != "ok" or raw.get("partialFailure") is not None:
+        raise ProbeError("usage_incomplete")
+    used, resets_at = raw.get("usedPercent"), raw.get("resetsAt")
+    if type(used) not in (int, float) or not math.isfinite(used) or used < 0 or not isinstance(resets_at, str):
+        raise ProbeError("invalid_response")
+    used = min(float(used), 100.0)
+    pay_as_you_go = raw.get("payAsYouGo")
+    return {
+        "status": "ok", "source": "cursor-agent usage --json", "buckets": [],
+        "ordinary_usage_allowed": None, "observed_at": utc_now(),
+        # One figure for the whole plan: Grok Build no longer reports Cursor's separate model pools.
+        "windows": [{"scope": "all_models", "name": "plan", "label": "Plan", "used_percent": used,
+                     "remaining_percent": 100.0 - used, "resets_at": resets_at,
+                     "window_minutes": period_minutes(raw.get("period"), resets_at), "status": "known"}],
+        "pay_as_you_go": identifier(pay_as_you_go.get("mode")) if isinstance(pay_as_you_go, dict) else None,
+        # The CLI answers for the account it is signed in to, so there is no second identity to match.
+        "usage_account_matches_cli": True, "reason": None,
+    }
+
+
 def parse_cli_models(text):
     """Parse observed native Cursor rows; never copy arbitrary display text."""
-    entries, seen = [], set()
+    entries, seen, listing = [], set(), False
     for line in ANSI.sub("", text).splitlines():
-        match = re.match(r"^\s*(?:[*>•›]\s*)?([A-Za-z0-9][A-Za-z0-9._:/\[\],=+\-]*)\s+-\s+(.+)$", line)
+        # A bare bullet is a model only inside the list, so prose bullets elsewhere are not read as ids.
+        match = DESCRIBED_MODEL_ROW.match(line) or (listing and BARE_MODEL_ROW.match(line))
+        listing = listing or bool(re.match(r"^\s*Available models:\s*$", line, re.I))
         if not match or not identifier(match.group(1)):
             continue
         model_id, description = match.groups()
@@ -475,17 +540,27 @@ def probe_cli(provider, timeout, binary=None, runner=capture, quota_probe=None):
         add_error(result, "help", error)
         result["status"] = "partial"
         return result
-    auth_supported = has_command(help_text, "auth" if provider == "claude" else "status")
-    if auth_supported:
-        args = ["auth", "status", "--json"] if provider == "claude" else ["status", "--format", "json"]
+    # Only advertised commands are run: Grok Build still answers the hidden `status`, but a word
+    # the help does not list is one a later version may read as a prompt.
+    if provider == "claude":
+        args = ["auth", "status", "--json"] if has_command(help_text, "auth") else None
+    elif has_command(help_text, "status"):
+        args = ["status", "--format", "json"]
+    else:
+        args = ["about", "--json"] if has_command(help_text, "about") else None
+    grok_build = args is not None and args[0] == "about"
+    if args:
         try:
             code, output = runner([binary] + args, deadline)
             try:
                 raw = json.loads(output)
             except ValueError:
                 raise ProbeError("command_failed" if code else "invalid_response") from None
-            result["auth"] = parse_auth(raw, provider)
-            auth_snapshot = raw
+            if grok_build:
+                result["auth"] = parse_about_auth(raw)
+            else:
+                result["auth"] = parse_auth(raw, provider)
+                auth_snapshot = raw
             if code and result["auth"]["status"] != "unauthenticated":
                 add_error(result, "auth", ProbeError("command_failed"))
         except ProbeError as error:
@@ -508,7 +583,19 @@ def probe_cli(provider, timeout, binary=None, runner=capture, quota_probe=None):
             add_error(result, "models", error)
     else:
         result["models"].update({"status": "unsupported", "reason": "no_native_model_listing_advertised"})
-    if quota_probe is not None and result["auth"]["status"] == "authenticated":
+    if grok_build and has_command(help_text, "usage"):
+        if result["auth"]["status"] == "authenticated":
+            try:
+                code, output = runner([binary, "usage", "--json"], deadline)
+                if code:
+                    raise ProbeError("command_failed")
+                try:
+                    result["quota"] = parse_cli_usage(json.loads(output))
+                except ValueError:
+                    raise ProbeError("invalid_response") from None
+            except ProbeError as error:
+                add_error(result, "quota", error)
+    elif quota_probe is not None and result["auth"]["status"] == "authenticated":
         remaining = deadline - time.monotonic()
         if remaining > 0:
             result["quota"] = quota_probe(provider, remaining, auth_snapshot)

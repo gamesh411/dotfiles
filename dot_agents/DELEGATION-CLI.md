@@ -38,9 +38,10 @@ Check `cursor-agent --help`, `cursor-agent about --json`, and `cursor-agent mode
 `agent-capacity` runs only commands the help lists, so it reads the sign-in state from `about --json`; the hidden `status` command still answers but may not last.
 `cursor-agent inspect` shows, without a model request, which instruction files, skills, MCP servers and hooks a directory gets.
 
-For read-only work, use `cursor-agent -p --permission-mode plan --sandbox enabled -m '<verified model identifier>' --reasoning-effort high --output-format json` with the brief passed as one argument through a process API.
+For read-only work, use `cursor-agent -p --permission-mode plan --sandbox read-only -m '<verified model identifier>' --reasoning-effort high --output-format json` with the brief passed as one argument through a process API.
+Plan mode alone blocks the edit tools but not a shell command that writes; the `read-only` sandbox profile is what keeps the project files untouched.
 Use the newest `grok-<version>` in the live model list, which `agent-capacity` recommends; a real request verified `grok-4.7` at high effort on 2026-12-05.
-For authorized edits, use the client's normal permission mode in the assigned worktree with sandboxing enabled and the host's permission constraints.
+For authorized edits, use the client's normal permission mode in the assigned worktree with `--sandbox workspace` and the host's permission constraints.
 Do not use `--always-approve`, `bypassPermissions` or another unattended approval override to fix a blocked run.
 Folder trust lives in `~/.grok/trusted_folders.toml`; how a headless run behaves in an untrusted folder, and whether `-m` changes the interactive default, have not been checked.
 
@@ -52,6 +53,7 @@ Claude's session hooks run too, so a Grok Build session gets the capacity line a
 Quota comes from `cursor-agent usage --json`: one used percentage for the whole plan with its reset time, for the account the CLI is signed in to.
 The separate Cursor Models and Other Models pools are no longer reported.
 A reply with `partialFailure` set, or any status but `ok`, leaves the quota unknown.
+So does an API key, proxy or auth-provider override in the environment (`XAI_API_KEY`, `GROK_CLI_CHAT_PROXY_BASE_URL`, `GROK_MODELS_BASE_URL`, `GROK_AUTH_PROVIDER_COMMAND`): the plan figure says nothing about a run those send elsewhere.
 
 ### Older Cursor CLI
 

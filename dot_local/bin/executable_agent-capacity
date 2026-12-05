@@ -208,24 +208,28 @@ def parse_about_auth(raw):
     }
 
 
-def period_minutes(period, resets_at):
-    """Length of the usage period ending at `resets_at`, so routing can compare spending with an even pace."""
+# A personal sign-in does not measure a run these send somewhere else.
+GROK_BUILD_OVERRIDES = ("XAI_API_KEY", "GROK_CODE_XAI_API_KEY", "GROK_CLI_CHAT_PROXY_BASE_URL",
+                        "GROK_MODELS_BASE_URL", "GROK_AUTH_PROVIDER_COMMAND")
+
+
+def period_minutes(period, end):
+    """Length of the usage period ending at `end`, so routing can compare spending with an even pace."""
     if period in ("daily", "weekly"):
         return 1440 if period == "daily" else 10080
     if period != "monthly":
         return None
-    try:
-        end = datetime.fromisoformat(resets_at.replace("Z", "+00:00"))
-    except ValueError:
-        return None
     year, month = (end.year, end.month - 1) if end.month > 1 else (end.year - 1, 12)
+    # A period ending on the 31st started on the last day the month before has.
     for day in range(end.day, 27, -1):
-        # A period ending on the 31st started on the last day the month before has.
         try:
             return (end - end.replace(year=year, month=month, day=day)).total_seconds() / 60
         except ValueError:
             continue
-    return (end - end.replace(year=year, month=month)).total_seconds() / 60
+    try:
+        return (end - end.replace(year=year, month=month)).total_seconds() / 60
+    except ValueError:
+        return None
 
 
 def parse_cli_usage(raw):
@@ -235,17 +239,26 @@ def parse_cli_usage(raw):
     if raw.get("status") != "ok" or raw.get("partialFailure") is not None:
         raise ProbeError("usage_incomplete")
     used, resets_at = raw.get("usedPercent"), raw.get("resetsAt")
-    if type(used) not in (int, float) or not math.isfinite(used) or used < 0 or not isinstance(resets_at, str):
+    if type(used) not in (int, float) or not 0 <= used < 1e9 or not isinstance(resets_at, str):
         raise ProbeError("invalid_response")
+    try:
+        end = datetime.fromisoformat(resets_at.replace("Z", "+00:00"))
+    except ValueError:
+        raise ProbeError("invalid_response") from None
+    if end.tzinfo is None:
+        raise ProbeError("invalid_response")
+    end = end.astimezone(timezone.utc)
     used = min(float(used), 100.0)
     pay_as_you_go = raw.get("payAsYouGo")
     return {
         "status": "ok", "source": "cursor-agent usage --json", "buckets": [],
         "ordinary_usage_allowed": None, "observed_at": utc_now(),
         # One figure for the whole plan: Grok Build no longer reports Cursor's separate model pools.
+        # The reset is re-serialized, so nothing but a parsed time is ever copied out of the reply.
         "windows": [{"scope": "all_models", "name": "plan", "label": "Plan", "used_percent": used,
-                     "remaining_percent": 100.0 - used, "resets_at": resets_at,
-                     "window_minutes": period_minutes(raw.get("period"), resets_at), "status": "known"}],
+                     "remaining_percent": 100.0 - used,
+                     "resets_at": end.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                     "window_minutes": period_minutes(raw.get("period"), end), "status": "known"}],
         "pay_as_you_go": identifier(pay_as_you_go.get("mode")) if isinstance(pay_as_you_go, dict) else None,
         # The CLI answers for the account it is signed in to, so there is no second identity to match.
         "usage_account_matches_cli": True, "reason": None,
@@ -254,11 +267,16 @@ def parse_cli_usage(raw):
 
 def parse_cli_models(text):
     """Parse observed native Cursor rows; never copy arbitrary display text."""
-    entries, seen, listing = [], set(), False
+    entries, seen, listing, listed = [], set(), False, False
     for line in ANSI.sub("", text).splitlines():
-        # A bare bullet is a model only inside the list, so prose bullets elsewhere are not read as ids.
-        match = DESCRIBED_MODEL_ROW.match(line) or (listing and BARE_MODEL_ROW.match(line))
-        listing = listing or bool(re.match(r"^\s*Available models:\s*$", line, re.I))
+        # A bare bullet is a model only inside the list, so bullets in a later section are not read as ids.
+        bare = listing and BARE_MODEL_ROW.match(line)
+        if listing and not bare and (listed or line.strip()):
+            listing = False
+        listed = listed or bool(bare)
+        match = DESCRIBED_MODEL_ROW.match(line) or bare
+        if re.match(r"^\s*Available models:\s*$", line, re.I):
+            listing, listed = True, False
         if not match or not identifier(match.group(1)):
             continue
         model_id, description = match.groups()
@@ -583,8 +601,14 @@ def probe_cli(provider, timeout, binary=None, runner=capture, quota_probe=None):
             add_error(result, "models", error)
     else:
         result["models"].update({"status": "unsupported", "reason": "no_native_model_listing_advertised"})
+    if grok_build:
+        # Routing may put the wanted effort on a bare model id only for a CLI that takes it as a flag.
+        result["models"]["reasoning_effort_flag"] = bool(re.search(r"^\s+--reasoning-effort\b", help_text, re.M))
     if grok_build and has_command(help_text, "usage"):
-        if result["auth"]["status"] == "authenticated":
+        result["quota"].update({"source": "cursor-agent usage --json", "reason": None})
+        if any(os.environ.get(key) for key in GROK_BUILD_OVERRIDES):
+            result["quota"]["reason"] = "auth_or_endpoint_override"
+        elif result["auth"]["status"] == "authenticated":
             try:
                 code, output = runner([binary, "usage", "--json"], deadline)
                 if code:
@@ -594,6 +618,7 @@ def probe_cli(provider, timeout, binary=None, runner=capture, quota_probe=None):
                 except ValueError:
                     raise ProbeError("invalid_response") from None
             except ProbeError as error:
+                result["quota"]["reason"] = error.code
                 add_error(result, "quota", error)
     elif quota_probe is not None and result["auth"]["status"] == "authenticated":
         remaining = deadline - time.monotonic()

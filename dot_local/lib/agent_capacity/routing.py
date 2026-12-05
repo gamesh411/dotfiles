@@ -50,12 +50,13 @@ def _model_version(value):
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
 
-def _cursor_effort(model_id):
+def _cursor_effort(model_id, effort_flag=False):
     match = re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*(?:-(low|medium|high|xhigh)-fast)?", model_id)
     if not match:
         return None
-    # Grok Build lists the bare model and takes the effort as a flag, so the wanted effort is always on offer.
-    return match.group(1) or CURSOR_EFFORT
+    # Grok Build lists the bare model and takes the effort as a flag, so there the wanted effort is
+    # always on offer. The older CLI has no such flag, and a bare id in its list promises nothing.
+    return match.group(1) or (CURSOR_EFFORT if effort_flag else None)
 
 
 def _auth_failure(provider):
@@ -289,12 +290,14 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
         catalog_fresh = _freshness(provider.get("models", {}).get("observed_at", provider.get("checked_at")), now, max_age_seconds)
         uncertain = [_window(raw, raw.get("scope")) for raw in quota.get("windows", [])
                      if name == "claude" and isinstance(raw, dict) and _applicability_unknown(raw)]
+        effort_flag = provider.get("models", {}).get("reasoning_effort_flag") is True
         latest_grok = max((_model_version(entry["id"]) for entry, family, _ in _candidates(provider)
-                           if family == "grok_fast" and _cursor_effort(entry["id"]) == CURSOR_EFFORT), default=None)
+                           if family == "grok_fast" and _cursor_effort(entry["id"], effort_flag) == CURSOR_EFFORT),
+                          default=None)
         for entry, family, advertised in _candidates(provider):
             reasons = []
             rank = _rank(task, name, family)
-            effort = _cursor_effort(entry["id"]) if family == "grok_fast" else "low" if task == "tiny" else "medium"
+            effort = _cursor_effort(entry["id"], effort_flag) if family == "grok_fast" else "low" if task == "tiny" else "medium"
             if family == "grok_fast" and effort is None:
                 reasons.append("encoded_reasoning_effort_unverified")
             if family == "grok_fast" and (effort != CURSOR_EFFORT or _model_version(entry["id"]) != latest_grok):

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
 from pathlib import Path
+import os
 import runpy
 import subprocess
 import sys
@@ -20,6 +21,11 @@ SPEC.loader.exec_module(routing)
 
 HELP = """Grok Build TUI
 Usage: grok [OPTIONS] [PROMPT]... [COMMAND]
+Options:
+  -m, --model <MODEL>
+          Model ID to use
+      --reasoning-effort <EFFORT>
+          Reasoning effort for reasoning models [aliases: --effort]
 Commands:
   about          Display version, system, and account information
   login          Sign in to Grok
@@ -77,6 +83,7 @@ class GrokBuildProbeTest(unittest.TestCase):
         self.assertEqual([m["id"] for m in result["models"]["entries"]],
                          ["default", "grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"])
         self.assertEqual([m["id"] for m in result["models"]["entries"] if m["default"]], ["grok-4.7"])
+        self.assertIs(result["models"]["reasoning_effort_flag"], True)
         quota = result["quota"]
         self.assertEqual((quota["status"], quota["source"], quota["usage_account_matches_cli"]),
                          ("ok", "cursor-agent usage --json", True))
@@ -102,9 +109,14 @@ class GrokBuildProbeTest(unittest.TestCase):
                 self.assertEqual(result["quota"]["status"], "unknown")
 
     def test_usage_the_cli_could_not_fully_read_is_not_a_known_quota(self):
-        for reply in ((0, usage(partialFailure={"reason": "service"})), (0, usage(status="error")),
-                      (0, usage(usedPercent=None)), (0, "not json"), (1, usage())):
-            with self.subTest(reply=reply[1][:40], code=reply[0]):
+        for reply, code in (((0, usage(partialFailure={"reason": "service"})), "usage_incomplete"),
+                            ((0, usage(status="error")), "usage_incomplete"),
+                            ((0, usage(usedPercent=None)), "invalid_response"),
+                            ((0, usage(usedPercent=10 ** 309)), "invalid_response"),
+                            ((0, usage(resetsAt="someone@example.test")), "invalid_response"),
+                            ((0, usage(resetsAt="2026-12-13T11:05:32")), "invalid_response"),
+                            ((0, "not json"), "invalid_response"), ((1, usage()), "command_failed")):
+            with self.subTest(reply=reply[1][-60:], code=reply[0]):
                 result, _ = self.probe({
                     ("--help",): (0, HELP),
                     ("about", "--json"): (0, json.dumps({"userEmail": "someone@example.test"})),
@@ -113,7 +125,43 @@ class GrokBuildProbeTest(unittest.TestCase):
                 })
                 self.assertEqual(result["quota"]["status"], "unknown")
                 self.assertEqual(result["quota"].get("windows", []), [])
+                self.assertEqual((result["quota"]["source"], result["quota"]["reason"]),
+                                 ("cursor-agent usage --json", code))
+                self.assertNotIn("example.test", json.dumps(result))
                 self.assertEqual(result["status"], "partial")
+
+    def test_reset_time_is_reported_in_utc_whatever_offset_the_cli_used(self):
+        parse = CLI["parse_cli_usage"]
+        (window,) = parse(json.loads(usage(resetsAt="2026-12-13T16:05:32+05:00")))["windows"]
+        self.assertEqual(window["resets_at"], "2026-12-13T11:05:32Z")
+        # 31 March back to the last day February has.
+        (window,) = parse(json.loads(usage(resetsAt="2028-03-31T00:00:00Z")))["windows"]
+        self.assertEqual(window["window_minutes"], 31 * 24 * 60)
+        (window,) = parse(json.loads(usage(resetsAt="0001-01-01T00:00:00Z")))["windows"]
+        self.assertEqual((window["status"], window["window_minutes"]), ("known", None))
+
+    def test_an_api_key_or_endpoint_override_keeps_plan_usage_from_guiding_the_route(self):
+        for key in ("XAI_API_KEY", "GROK_CLI_CHAT_PROXY_BASE_URL"):
+            with self.subTest(key=key), mock.patch.dict(os.environ, {key: "x"}):
+                result, calls = self.probe({
+                    ("--help",): (0, HELP),
+                    ("about", "--json"): (0, json.dumps({"userEmail": "someone@example.test"})),
+                    ("models",): (0, MODELS),
+                })
+                self.assertNotIn(["usage", "--json"], calls)
+                self.assertEqual((result["quota"]["status"], result["quota"]["reason"]),
+                                 ("unknown", "auth_or_endpoint_override"))
+                result["checked_at"] = datetime.now(timezone.utc).isoformat()
+                routed = routing.recommendations({"providers": [result]}, "tiny")
+                self.assertIsNone(routed["recommended"])
+                self.assertIsNone(routed["preferred_unverified"])
+                grok = next(c for c in routed["candidates"] if c["model_id"] == "grok-4.7")
+                self.assertIn("quota_source_override", grok["reasons"])
+
+    def test_bullets_after_the_model_list_are_not_models(self):
+        listed = CLI["parse_cli_models"](
+            "Available models:\n\n  * grok-4.7 (default)\n  - grok-4.6\n\nNotes:\n  - grok-9.9 (retired)\n")
+        self.assertEqual([row["id"] for row in listed], ["grok-4.7", "grok-4.6"])
 
     def test_older_cli_keeps_its_status_command_and_the_endpoint_probe(self):
         asked = []
@@ -135,14 +183,15 @@ class GrokBuildProbeTest(unittest.TestCase):
 
 
 class GrokBuildRoutingTest(unittest.TestCase):
-    def recommend(self, catalog, task="tiny"):
+    def recommend(self, catalog, task="tiny", effort_flag=True):
         now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
         window = {"scope": "all_models", "name": "plan", "status": "known", "used_percent": 38.5,
                   "remaining_percent": 61.5, "resets_at": (now + timedelta(days=8)).isoformat(),
                   "window_minutes": 30 * 24 * 60}
         cursor = {"provider": "cursor", "status": "ok", "checked_at": now.isoformat(),
                   "auth": {"status": "authenticated"},
-                  "models": {"status": "ok", "entries": [{"id": name, "model": name} for name in catalog]},
+                  "models": {"status": "ok", "reasoning_effort_flag": effort_flag,
+                             "entries": [{"id": name, "model": name} for name in catalog]},
                   "quota": {"status": "ok", "observed_at": now.isoformat(), "usage_account_matches_cli": True,
                             "windows": [window]}}
         with mock.patch.object(routing, "_now", return_value=now):
@@ -159,6 +208,12 @@ class GrokBuildRoutingTest(unittest.TestCase):
             self.assertIn("cursor_model_not_latest_high_fast", reasons)
         self.assertNotIn("gpt-6.2-sol", [c["model_id"] for c in result["candidates"]])
 
+    def test_without_an_effort_flag_a_bare_id_does_not_displace_the_encoded_route(self):
+        result = self.recommend(["grok-4.7-high-fast", "grok-4.8"], effort_flag=False)
+        self.assertEqual(result["recommended"]["model_id"], "grok-4.7-high-fast")
+        bare = next(c for c in result["candidates"] if c["model_id"] == "grok-4.8")
+        self.assertIn("encoded_reasoning_effort_unverified", bare["reasons"])
+
     def test_plan_wide_usage_counts_against_the_grok_route(self):
         chosen = self.recommend(["grok-4.7"])["recommended"]
         self.assertEqual([w["scope"] for w in chosen["windows"]], ["all_models"])
@@ -172,14 +227,16 @@ class GrokBuildConfigTest(unittest.TestCase):
                               input=text, text=True, check=True, capture_output=True).stdout
 
     def test_claude_instructions_scan_is_turned_off_once_and_other_settings_survive(self):
-        for existing in ("", '[models]\ndefault = "grok-4.7"\n', "[compat.cursor]\nrules = true\n",
-                         "[compat.claude]\nhooks = false\n"):
+        for existing in ("", '# mine\n[models]\ndefault = "grok-4.7"\n', "[compat.cursor]\nrules = true\n",
+                         "[compat.claude]\nhooks = false\n",
+                         "  [ compat . claude ]  # keep the hooks\nhooks = false\n\n[models]\ndefault = \"x\"\n"):
             with self.subTest(existing=existing):
                 seeded = self.seed(existing)
-                parsed = tomllib.loads(seeded)
-                self.assertIs(parsed["compat"]["claude"]["agents"], False)
-                self.assertEqual({**tomllib.loads(existing), "compat": parsed["compat"]}, parsed)
-                self.assertNotIn("mcps", parsed["compat"]["claude"])
+                expected = tomllib.loads(existing)
+                expected.setdefault("compat", {}).setdefault("claude", {})["agents"] = False
+                self.assertEqual(tomllib.loads(seeded), expected)
+                for line in existing.splitlines():
+                    self.assertIn(line, seeded.splitlines())
                 self.assertEqual(self.seed(seeded), seeded)
 
     def test_a_choice_the_user_already_made_is_kept(self):

@@ -33,7 +33,33 @@ On Windows the helper reads that stdio stream from a thread, because `select()` 
 
 ## Cursor
 
-Check `cursor-agent --help`, `cursor-agent status --format json`, and `cursor-agent models`. A successful status alone is insufficient if model discovery fails. `agent-capacity` reports the contradiction instead of assuming readiness.
+The Cursor CLI became Grok Build on 2026-12-05: `cursor-agent` now runs `~/.grok/bin/agent-host`, keeps its state in `~/.grok`, and asks for a new sign-in after the switch (`cursor-agent login`).
+Check `cursor-agent --help`, `cursor-agent about --json`, and `cursor-agent models`.
+`agent-capacity` runs only commands the help lists, so it reads the sign-in state from `about --json`; the hidden `status` command still answers but may not last.
+`cursor-agent inspect` shows, without a model request, which instruction files, skills, MCP servers and hooks a directory gets.
+
+For read-only work, use `cursor-agent -p --permission-mode plan --sandbox read-only -m '<verified model identifier>' --reasoning-effort high --output-format json` with the brief passed as one argument through a process API.
+Plan mode alone blocks the edit tools but not a shell command that writes; the `read-only` sandbox profile is what keeps the project files untouched.
+Use the newest `grok-<version>` in the live model list, which `agent-capacity` recommends; a real request verified `grok-4.7` at high effort on 2026-12-05.
+For authorized edits, use the client's normal permission mode in the assigned worktree with `--sandbox workspace` and the host's permission constraints.
+Do not use `--always-approve`, `bypassPermissions` or another unattended approval override to fix a blocked run.
+Folder trust lives in `~/.grok/trusted_folders.toml`; how a headless run behaves in an untrusted folder, and whether `-m` changes the interactive default, have not been checked.
+
+Grok Build reads Claude Code's and Cursor's files side by side: `~/.claude/CLAUDE.md` as well as `~/.cursor/rules`, both skill folders, both MCP configs and Claude's hooks.
+The managed `~/.grok/config.toml` turns off `compat.claude.agents` so the guidelines load once, from the Cursor rules.
+Claude's MCP entries stay on: with them off, Open Brain is dropped instead of falling back to the Cursor entry of the same name.
+Claude's session hooks run too, so a Grok Build session gets the capacity line and Open Brain recall; its session-end miner finds no Claude transcript and skips.
+
+Quota comes from `cursor-agent usage --json`: one used percentage for the whole plan with its reset time, for the account the CLI is signed in to.
+The separate Cursor Models and Other Models pools are no longer reported.
+A reply with `partialFailure` set, or any status but `ok`, leaves the quota unknown.
+So does an API key, proxy or auth-provider override in the environment (`XAI_API_KEY`, `GROK_CLI_CHAT_PROXY_BASE_URL`, `GROK_MODELS_BASE_URL`, `GROK_AUTH_PROVIDER_COMMAND`): the plan figure says nothing about a run those send elsewhere.
+
+### Older Cursor CLI
+
+A `cursor-agent` whose help still lists `status` is probed the way it was before the switch, and the notes below apply to it alone.
+
+Check `cursor-agent status --format json` and `cursor-agent models`. A successful status alone is insufficient if model discovery fails. `agent-capacity` reports the contradiction instead of assuming readiness.
 
 For read-only work, use `cursor-agent --print --mode ask --sandbox enabled --model '<verified model identifier>' --output-format json` with the brief passed as one argument through a process API. Use the newest Grok `-high-fast` identifier in the live model list, which `agent-capacity` recommends; a real request verified `grok-4.7-high-fast` on 2026-11-23. Pass it exactly as listed. For authorized edits, use the client's normal mode in the assigned worktree with sandboxing enabled and the host's permission constraints. Do not use `--force` or unattended approval overrides to fix a blocked run.
 

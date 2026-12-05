@@ -45,3 +45,9 @@ tests
 .config/nvim/lua/plugins/init.lua
 .config/nvim/nvim-pack-lock.json
 {{ end }}
+
+# Grok Build is what the Cursor CLI turns into on its own; a machine it has not
+# reached yet has no ~/.grok, and creating one would only confuse that switch.
+{{ if not (stat (joinPath .chezmoi.homeDir ".grok")) }}
+.grok
+{{ end }}

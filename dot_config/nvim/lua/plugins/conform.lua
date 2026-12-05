@@ -6,42 +6,49 @@ conform.setup({
     cpp = { "clang-format" },
     python = { "darker" },
     lua = { "stylua" },
-    odin = { "ols" },
-    gdscript = { "gdscript-formatter" },
+    odin = { "odinfmt" },
   },
+  default_format_opts = { lsp_format = "fallback" },
 })
 
--- Get git-dirty line ranges for current buffer
-local function get_dirty_ranges()
-  local file = vim.fn.expand("%:p")
-  local result = vim.fn.systemlist({
-    "git", "diff", "--unified=0", "--no-color", "HEAD", "--", file,
-  })
-  if vim.v.shell_error ~= 0 then
-    return nil
+local M = {}
+
+-- conform.formatexpr() reports success even with no formatter, which would make
+-- gq a no-op in prose buffers like gitcommit; hand those back to textwidth wrapping.
+function M.formatexpr()
+  local formatters, lsp = conform.list_formatters_to_run()
+  if #formatters == 0 and not lsp then
+    return 1
   end
-  local ranges = {}
-  for _, line in ipairs(result) do
-    -- Match @@ -a,b +c,d @@ patterns
-    local start, count = line:match("^@@ %-%d+,?%d* %+(%d+),?(%d*) @@")
-    if start then
-      start = tonumber(start)
-      count = tonumber(count) or 1
-      if count > 0 then
-        table.insert(ranges, { start = { start, 0 }, ["end"] = { start + count - 1, 999 } })
-      end
-    end
-  end
-  return ranges
+  return conform.formatexpr()
 end
 
--- Format only git-dirty lines
+-- gq goes through conform; gw stays plain textwidth reflow
+vim.o.formatexpr = "v:lua.require'plugins.conform'.formatexpr()"
+
+-- Format only the lines gitsigns reports as changed against the index
 local function format_dirty()
-  local ranges = get_dirty_ranges()
-  if not ranges or #ranges == 0 then
+  local hunks = require("gitsigns").get_hunks()
+  if not hunks then
+    vim.notify("Buffer is not tracked by git", vim.log.levels.WARN)
+    return
+  end
+  local ranges = {}
+  for _, hunk in ipairs(hunks) do
+    if hunk.added.count > 0 then
+      local first = hunk.added.start
+      local last = first + hunk.added.count - 1
+      table.insert(ranges, { start = { first, 0 }, ["end"] = { last, #vim.fn.getline(last) } })
+    end
+  end
+  if #ranges == 0 then
     vim.notify("No dirty lines to format", vim.log.levels.INFO)
     return
   end
+  -- Bottom-up, so a range that changes its line count cannot shift the ones still to format.
+  table.sort(ranges, function(x, y)
+    return x.start[1] > y.start[1]
+  end)
   for _, range in ipairs(ranges) do
     conform.format({ range = range, lsp_format = "fallback" })
   end
@@ -54,3 +61,5 @@ end, { desc = "Format file" })
 vim.keymap.set("v", "<leader>cf", function()
   conform.format({ lsp_format = "fallback" })
 end, { desc = "Format selection" })
+
+return M

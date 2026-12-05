@@ -13,7 +13,7 @@ local parsers = {
   "markdown_inline",
   "bash",
   "odin",
-  "gdscript",
+  "zig",
 }
 local installed = require("nvim-treesitter").get_installed()
 local installed_set = {}

@@ -20,7 +20,6 @@ _99.setup({
 })
 
 require("which-key").add({
-    { "<leader>a", group = "AI-99" },
     {
         -- Takes the current visual selection, opens a prompt buffer for instructions, then sends the selection + prompt to the AI provider which replaces the selection with the AI-generated result. Enters insert mode in the prompt buffer automatically.
         mode = "v",
@@ -39,16 +38,6 @@ require("which-key").add({
         desc = "99: stop all requests",
     },
     {
-        -- Opens a prompt buffer for a codebase search query. Sends the prompt to the AI provider which searches across the project and returns a list of file locations with notes, populated into the quickfix list. Enters insert mode in the prompt buffer.
-        mode = "n",
-        "<leader>as",
-        function()
-            _99.search({})
-            vim.schedule(function() vim.cmd("startinsert") end)
-        end,
-        desc = "99: search codebase",
-    },
-    {
         -- Opens a prompt buffer for a "vibe" session - an open-ended agentic coding session where the AI provider can freely make changes across the project (like a vibe-coding session). Enters insert mode in the prompt buffer.
         mode = "n",
         "<leader>ad",
@@ -57,6 +46,16 @@ require("which-key").add({
             vim.schedule(function() vim.cmd("startinsert") end)
         end,
         desc = "99: vibe",
+    },
+    {
+        -- Read-only: searches the project for code matching the prompt and puts the hits, with notes, in the quickfix list.
+        mode = "n",
+        "<leader>as",
+        function()
+            _99.search({})
+            vim.schedule(function() vim.cmd("startinsert") end)
+        end,
+        desc = "99: search",
     },
     {
         -- Opens a selection window listing previous successful AI interactions. Selecting one re-opens its results: for search/vibe it opens the quickfix list, for tutorial it opens a split with the tutorial content. Also an action for the list of previous.

@@ -27,15 +27,12 @@ vim.opt.splitbelow = true
 vim.opt.splitkeep = "screen"
 
 vim.opt.inccommand = "split"
+-- Default is "rg --vimgrep -uu"; dropping -uu keeps .gitignore respected.
 vim.opt.grepprg = "rg --vimgrep"
-vim.opt.grepformat = "%f:%l:%c:%m"
 
-vim.opt.termguicolors = true
 vim.opt.winbar = "%=%m %f"
 vim.opt.exrc = true
 vim.opt.scrolloff = 8
-
-vim.opt.conceallevel = 2
 
 vim.diagnostic.config({
   virtual_text = { spacing = 4, prefix = "●" },

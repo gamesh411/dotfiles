@@ -1,16 +1,11 @@
-require("blink.cmp").setup({
+local cmp = require("blink.cmp")
+-- No-op when the native library for the checked-out commit already exists.
+cmp.build():pwait()
+cmp.setup({
   keymap = { preset = "enter" },
   sources = {
     default = { "lsp", "path", "buffer" },
-    per_filetype = {
-      markdown = { "lsp", "obsidian", "path", "buffer" },
-    },
-    providers = {
-      obsidian = {
-        name = "obsidian",
-        module = "blink.compat.source",
-        async = true,
-      },
-    },
   },
+  -- Insert-mode <C-s> is save, so signature help comes from here (<C-k> in the preset).
+  signature = { enabled = true },
 })

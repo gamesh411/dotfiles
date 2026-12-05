@@ -85,13 +85,14 @@ OPEN_BRAIN_HOOKS = {
     ],
 }
 
-# Agent-ergonomic wrappers that announce themselves at session start.
+# The browser wrapper announces itself at session start. gh-axi stays installed
+# but has no hook: agents reached for plain gh six times out of seven anyway,
+# and inside T3 Code the announcement argued with T3's pull request tools.
 AXI_HOOKS = [
     {
         "matcher": "",
-        "hooks": [{"type": "command", "command": name, "timeout": 10}],
+        "hooks": [{"type": "command", "command": "chrome-devtools-axi", "timeout": 10}],
     }
-    for name in ("gh-axi", "chrome-devtools-axi")
 ]
 
 # lavish-axi's self-announcement is ~10 KB of usage text plus every session it

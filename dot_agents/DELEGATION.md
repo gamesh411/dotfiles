@@ -53,6 +53,7 @@ Do not enable paid overages, purchase credits, redeem resets, or change billing 
 
 ## Dispatch and accept
 
+- Inside T3 Code, dispatch with its `delegate_task` tool, which reaches every provider's models; the CLI recipes are for hosts without it. Call `orchestrator_capabilities` once per thread for the live provider and model ids, name the model and a low or moderate effort in `target`, and set `isolation: "worktree"` when a worker needs its own checkout.
 - Use native subagents when they provide the intended model with less overhead, and name that model on every spawn: an omitted model inherits the lead's, the most expensive route. Otherwise read `~/.agents/DELEGATION-CLI.md` for checked CLI recipes. Cross-CLI delegation is optional, not a quota to fill.
 - Supply only the needed context: task, relevant files, constraints, owned output paths, acceptance checks, and a return format. Begin the assignment with `DELEGATED_WORKER: complete only this bounded task; do not spawn other agents.` Set `AGENT_DELEGATION_DEPTH=1` for shell workers. When the assignment starts with this marker or the environment variable equals `1`, execute it and return to the parent without further delegation.
 - Use read-only access for investigation. For edits, assign disjoint files or an isolated worktree using the project's worktree workflow. Verify the child's actual sandbox and inherited hooks; the parent's sandbox does not automatically confine another process. Never use approval-bypass flags or broaden access to make delegation work.

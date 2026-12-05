@@ -1,6 +1,6 @@
 # CLI workers
 
-Read `~/.agents/DELEGATION.md` first. Check installed `--help` when a recipe no longer matches the client. Use an argument array through a process API, or quote shell arguments. Put long prompts in files or stdin; never interpolate prompt text into shell code.
+Read `~/.agents/DELEGATION.md` first. These recipes are for hosts without a native cross-provider dispatcher; inside T3 Code use `delegate_task` instead. Check installed `--help` when a recipe no longer matches the client. Use an argument array through a process API, or quote shell arguments. Put long prompts in files or stdin; never interpolate prompt text into shell code.
 
 Give every worker the marker `DELEGATED_WORKER: complete only this bounded task; do not spawn other agents.` Run from the task's intended directory and provide an explicit output contract. Set a finite timeout with the calling tool or a process wrapper; collect the exit status and final result before claiming completion.
 
@@ -118,8 +118,7 @@ Bundled AXI skills follow their npm package updates.
 Custom shared skills and delegation policy remain in chezmoi instead of being overwritten by a blanket skills update.
 
 The compact delegation hint has one source, `.chezmoitemplates/delegation-hint.md` in chezmoi.
-Native global instruction files render the same text near their beginning for Codex, Claude Code, Cursor, Kiro, Gemini, Copilot, and Pi.
-OpenCode loads the same rendered `~/.agents/DELEGATION-HINT.md` first, then the full `~/.agents/DELEGATION.md`, through its instructions setting.
-The home `AGENTS.md` renders the Claude instructions for clients that consume that file.
+Native global instruction files render the same text near their beginning for Codex, Claude Code, Cursor, and Kiro.
+The general guidelines, Open Brain rules, coding rules, and workflow have one source too, the `guidelines*.md` partials beside it, rendered into the same four clients.
 Capacity hooks add live status; the standing instruction is present even if a quota probe fails.
 Keep worker recursion suppression in both the shared hint and the capacity hook.

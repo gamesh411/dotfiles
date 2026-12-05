@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # The SessionStart hooks in dot_claude/modify_settings.json.py and
-# dot_codex/hooks.json.tmpl invoke gh-axi and chrome-devtools-axi,
-# so a machine without them greets every Claude Code session with
-# "command not found". Runs on every apply rather than run_onchange_ so a
+# dot_codex/hooks.json.tmpl invoke chrome-devtools-axi, so a machine without
+# it greets every Claude Code session with "command not found"; gh-axi and
+# lavish-axi have no hook but the guidelines and skills call them by name. Runs on every apply rather than run_onchange_ so a
 # machine self-heals if the packages are ever removed; the command -v probe
 # keeps the already-installed case instant.
 # On Windows this runs under Git for Windows bash (see .chezmoi.toml.tmpl),
 # where npm's sh shim and the extensionless CLI shims resolve like on Unix.
 #
 # Cursor Agent has no AXI SessionStart support (lavish-axi setup hooks
-# targets Claude Code, Codex, OpenCode, Copilot CLI). Cursor's own
+# targets Claude Code and Codex among the clients managed here). Cursor's own
 # sessionStart additional_context is also racey, so discovery is the
 # bundled SKILL.md, symlinked into ~/.cursor/skills from the npm package.
 set -euo pipefail

@@ -1,7 +1,7 @@
 # Codex lifecycle hooks
 
-Managed by chezmoi. The AXI SessionStart hooks match Claude Code: gh-axi and
-chrome-devtools-axi announce themselves, lavish-axi gets a one-line pointer.
+Managed by chezmoi. The AXI SessionStart hooks match Claude Code: chrome-devtools-axi announces
+itself and lavish-axi gets a one-line pointer.
 Open Brain recall reuses `~/projects/ai-brain/hooks/session-start-recall.ts` on
 startup, resume and clear, excluding compaction. The Python launcher calls the
 repo's tsx through Node, including on Windows.
@@ -13,6 +13,7 @@ against nearby thoughts first: duplicates are skipped and extensions are linked
 for the weekly review. Captures carry the session's project as a hint.
 Records use corpus `codex`, source `codex-tail`, and trust `agent_inferred`.
 Sessions with fewer than six messages and already-mined sessions are skipped.
+A rollout that has already moved to `~/.codex/archived_sessions` is read from there.
 A failed capture leaves the session unmined and the miner exits non-zero.
 `--dry-run` extracts and judges a transcript without writing anything.
 Errors go to `~/.config/open-brain/codex-tail.log`. Unlike Claude Code, there is

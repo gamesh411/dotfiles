@@ -52,6 +52,14 @@ class CapacityBriefTest(unittest.TestCase):
         self.assertIn("native subagent", brief)
         self.assertEqual(len(brief.splitlines()), 1)
 
+    def test_t3_sessions_are_told_their_dispatch_route(self):
+        brief_summary = runpy.run_path(str(CLI))["brief_summary"]
+        report = {"providers": [{"provider": "codex"}], "routing_by_task": by_task([])}
+        self.assertNotIn("delegate_task", brief_summary(report))
+        inside = brief_summary(report, inside_t3=True)
+        self.assertTrue(inside.endswith("Inside T3 Code, dispatch with delegate_task."))
+        self.assertEqual(len(inside.splitlines()), 1)
+
     def test_unverified_higher_tier_route_leads_its_suggestion(self):
         brief = runpy.run_path(str(CLI))["brief_summary"]({
             "providers": [{"provider": "claude"}, {"provider": "cursor"}],

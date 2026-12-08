@@ -3,6 +3,8 @@ local cmp = require("blink.cmp")
 cmp.build():pwait()
 cmp.setup({
   keymap = { preset = "enter" },
+  -- No brackets added after accepting a function: they are typed by hand.
+  completion = { accept = { auto_brackets = { enabled = false } } },
   sources = {
     default = { "lsp", "path", "buffer" },
   },

@@ -20,9 +20,6 @@ wk.add({
   { "<leader>u", group = "Toggle" },
 })
 
--- Mini.pairs
-require("mini.pairs").setup({})
-
 -- Diffview
 require("diffview").setup({})
 vim.keymap.set("n", "<leader>gdo", "<cmd>DiffviewOpen<cr>", { desc = "Open diffview" })

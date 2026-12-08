@@ -2,9 +2,25 @@ local _99 = require("99")
 
 local cwd = vim.uv.cwd()
 local basename = vim.fs.basename(cwd)
+
+-- Patched on 99's own provider table rather than wrapped, so it survives
+-- set_provider and the provider picker: both hand back this same table and
+-- reset the model to its default. 99 has no effort option, so the flag is
+-- added here; the query stays the last argument.
+local Kiro = _99.Providers.KiroProvider
+local build_command = Kiro._build_command
+function Kiro._build_command(self, query, context)
+    local command = build_command(self, query, context)
+    table.insert(command, #command, "--effort")
+    table.insert(command, #command, "medium")
+    return command
+end
+function Kiro._get_default_model()
+    return "claude-opus-5.5"
+end
+
 _99.setup({
-    provider = _99.Providers.KiroProvider,
-    model = "auto",
+    provider = Kiro,
     logger = {
         level = _99.DEBUG,
         path = "/tmp/" .. basename .. ".99.debug",

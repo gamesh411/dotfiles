@@ -51,6 +51,11 @@ vim.lsp.config("zls", {
   capabilities = capabilities,
 })
 
+-- jacket.nvim defines jailsp (lsp/jailsp.lua) and enables it itself; this merges blink's
+-- capabilities over that. Homebrew owns the toolchain, so the plugin must never download its own.
+vim.g.jai = { toolchain = { auto_download = "never" } }
+vim.lsp.config("jailsp", { capabilities = capabilities })
+
 vim.lsp.enable({ "clangd", "basedpyright", "lua_ls", "ols", "rust_analyzer", "zls" })
 
 -- LSP keymaps on attach; the rest come from Neovim's defaults (grn, gra, grr, gri, grt, gO, K, <C-w>d); signature help is blink.cmp's <C-k>

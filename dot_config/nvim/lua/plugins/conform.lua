@@ -7,6 +7,28 @@ conform.setup({
     python = { "darker" },
     lua = { "stylua" },
     odin = { "odinfmt" },
+    jai = { "jaifmt" },
+  },
+  formatters = {
+    -- conform has no jaifmt built-in, and jailsp has no textDocument/formatting to fall back on.
+    jaifmt = {
+      command = "jaifmt",
+      args = { "--stdin" },
+      range_args = function(_, ctx)
+        local function offset(pos)
+          return vim.api.nvim_buf_get_offset(ctx.buf, pos[1] - 1) + pos[2]
+        end
+        return { "--stdin", "--range", ("%d:%d"):format(offset(ctx.range.start), offset(ctx.range["end"])) }
+      end,
+      -- jaifmt reads [format] from the jacket.toml nearest its working directory.
+      cwd = function(_, ctx)
+        return ctx.dirname
+      end,
+      -- Text on stdin carries no path, so the [format] ignore list has to be asked about separately.
+      condition = function(_, ctx)
+        return vim.system({ "jaifmt", "--is-ignored", ctx.filename }):wait().code ~= 0
+      end,
+    },
   },
   default_format_opts = { lsp_format = "fallback" },
 })

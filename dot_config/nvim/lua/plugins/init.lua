@@ -25,6 +25,7 @@ if not in_vscode then
     "https://github.com/stevearc/conform.nvim.git",
     "https://github.com/sindrets/diffview.nvim.git",
     "https://github.com/lewis6991/gitsigns.nvim.git",
+    "https://github.com/matteopolak/jacket.nvim.git",
     "https://github.com/nvim-lualine/lualine.nvim.git",
     "https://github.com/nvim-tree/nvim-web-devicons.git",
     "https://github.com/stevearc/oil.nvim.git",

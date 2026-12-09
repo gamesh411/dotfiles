@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prompt-free Cursor allowance probe. Native session only, no credential output."""
 import base64
+from contextlib import closing
 import datetime as dt
 import email.utils
 import http.client
@@ -83,7 +84,8 @@ def native_token():
     if not Path(str(database) + "-wal").exists() and not Path(str(database) + "-shm").exists():
         suffix += "&immutable=1"
     try:
-        with sqlite3.connect(database.as_uri() + suffix, uri=True, timeout=.25) as db:
+        # A connection's own context manager only ends the transaction; closing() releases the file.
+        with closing(sqlite3.connect(database.as_uri() + suffix, uri=True, timeout=.25)) as db:
             row = db.execute("SELECT value FROM ItemTable WHERE key=? LIMIT 1", ("cursorAuth/accessToken",)).fetchone()
     except sqlite3.Error:
         raise ProbeError("native_session_unreadable") from None

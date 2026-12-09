@@ -1,4 +1,5 @@
 """The macOS CLI session lives in the Keychain; the app's stored token may be encrypted."""
+from contextlib import closing
 import importlib.util
 from pathlib import Path
 import sqlite3
@@ -24,7 +25,7 @@ class MacSessionTest(unittest.TestCase):
         self.home = Path(tempfile.mkdtemp())
         database = self.home / "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
         database.parent.mkdir(parents=True)
-        with sqlite3.connect(database) as db:
+        with closing(sqlite3.connect(database)) as db, db:
             db.execute("CREATE TABLE ItemTable (key TEXT, value BLOB)")
             db.execute("INSERT INTO ItemTable VALUES ('cursorAuth/accessToken', 'v1abcdefgh:10:c2VjcmV0+/x')")
         patches = [patch.object(cursor.sys, "platform", "darwin"),

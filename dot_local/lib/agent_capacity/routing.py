@@ -91,6 +91,7 @@ def _window(raw, scope, name=None, codex=False, individual=False):
     return {"scope": scope, "name": name or raw.get("name"), "used_percent": used,
             "remaining_percent": remaining if valid else None, "resets_at": reset,
             "window_minutes": minutes if type(minutes) in (int, float) and math.isfinite(minutes) and minutes > 0 else None,
+            "reset_inferred": raw.get("reset_inferred") is True,
             "status": "known" if valid and (codex or raw.get("status") == "known") else "unknown"}
 
 
@@ -157,6 +158,11 @@ def _scoped_windows(provider, entry, family):
         if provider["provider"] == "cursor":
             # The older CLI reported a pool per model class; Grok Build reports one figure for the plan.
             applies = scope in ("cursor_models", "all_models") if family == "grok_fast" else False
+        elif provider["provider"] == "antigravity":
+            # Gemini models share one pool and the Claude models another; a group it cannot name applies to nothing.
+            pool = ("antigravity_gemini" if family in GEMINI_FAMILIES
+                    else "antigravity_third_party" if family in CLAUDE_FAMILIES else None)
+            applies = pool is not None and scope == pool
         else:
             model_id = raw.get("model_id")
             # A machine model ID takes precedence over a display label.
@@ -203,18 +209,28 @@ def _entries(provider):
 # The user rates Cursor Grok Fast as Haiku-class, so it ranks where Haiku does,
 # except on tiny work, where it shares Codex's top tier so the Cursor
 # subscription is not starved. Sonnet trails every tier that holds Opus.
+# The user rates Antigravity's Gemini Neon very good all round, the best at
+# prose for people and at performance work, and cheap: it shares the top tier
+# for code, review and research, and leads writing and performance. Antigravity
+# also serves Claude Opus and Sonnet from a separate pool, which ranks wherever
+# the native Claude model does. Other Gemini models are unrated and unrouted.
+OPUS = [("claude", "opus"), ("antigravity", "opus")]
+SONNET = [("claude", "sonnet"), ("antigravity", "sonnet")]
+NEON = ("antigravity", "neon")
 TIERS = {
     "tiny": [[("codex", "luna"), ("codex", "terra"), ("cursor", "grok_fast")], [("claude", "haiku")]],
-    "routine": [[("claude", "opus"), ("claude", "fable")],
+    "routine": [[OPUS[0], ("claude", "fable"), NEON, OPUS[1]],
                 [("codex", "terra")],
                 [("codex", "luna")],
                 [("cursor", "grok_fast"), ("claude", "haiku")],
-                [("claude", "sonnet")]],
-    "substantial": [[("claude", "opus"), ("claude", "fable")], [("codex", "sol")], [("claude", "sonnet")]],
-    "review": [[("codex", "sol")], [("claude", "opus")], [("claude", "sonnet")]],
-    "research": [[("codex", "sol")], [("codex", "terra")], [("cursor", "grok_fast"), ("claude", "haiku")]],
+                SONNET],
+    "substantial": [[OPUS[0], ("claude", "fable"), NEON, OPUS[1]], [("codex", "sol")], SONNET],
+    "review": [[("codex", "sol"), NEON], OPUS, SONNET],
+    "research": [[("codex", "sol"), NEON], [("codex", "terra")], [("cursor", "grok_fast"), ("claude", "haiku")]],
     "computer_use": [[("codex", "sol")], [("codex", "terra")]],
     "aesthetic": [[("claude", "fable")], [("codex", "astra")]],
+    "writing": [[NEON], [OPUS[0], ("claude", "fable"), OPUS[1]], SONNET],
+    "performance": [[NEON], [OPUS[0], ("claude", "fable"), OPUS[1]], [("codex", "sol")], SONNET],
 }
 # Cursor work uses the newest Grok version the catalog offers at high effort
 # with Fast serving, so a new release takes over without a config change.
@@ -229,6 +245,12 @@ UNMEASURED = frozenset({"quota_unknown", "quota_stale", "quota_window_unknown", 
 ORDERS = {task: [route for tier in tiers for route in tier] for task, tiers in TIERS.items()}
 TASKS = tuple(ORDERS)
 CLAUDE_FAMILIES = ("haiku", "sonnet", "opus", "fable")
+GEMINI_FAMILIES = ("neon", "carbon", "hydrogen", "orchestrator")
+# Antigravity lists one id per effort and also takes the effort as a flag on the base id.
+ANTIGRAVITY_EFFORT = r"(?:none|low|medium|high|xhigh|max)"
+ANTIGRAVITY_MODEL = re.compile(r"(gemini-\d+(?:\.\d+)*-(neon|carbon|hydrogen)"
+                               r"|gemini-pro-(orchestrator)(?:-(?!" + ANTIGRAVITY_EFFORT + r"$)[a-z]+)?"
+                               r"|claude-(opus|sonnet)-\d+(?:-\d+)*)(?:-(" + ANTIGRAVITY_EFFORT + r"))?")
 
 
 def _rank(task, provider, family):
@@ -256,6 +278,14 @@ def _candidates(provider):
                 yield entry, "grok_fast", True
             elif entry["id"] in ("auto", "router"):
                 yield entry, "router", True
+    elif name == "antigravity":
+        seen = set()
+        for entry in entries:
+            match = ANTIGRAVITY_MODEL.fullmatch(entry["id"])
+            if match and match.group(1) not in seen:
+                seen.add(match.group(1))
+                family = next(group for group in match.groups()[1:4] if group)
+                yield {"id": match.group(1), "model": match.group(1)}, family, True
     elif name == "claude":
         found = set()
         for entry in entries:
@@ -282,7 +312,7 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
         raise ValueError("max_age_seconds must be positive")
     now, candidates = _now(), []
     for provider in report.get("providers", []):
-        if not isinstance(provider, dict) or provider.get("provider") not in ("codex", "cursor", "claude"):
+        if not isinstance(provider, dict) or provider.get("provider") not in ("codex", "cursor", "claude", "antigravity"):
             continue
         name, quota = provider["provider"], provider.get("quota", {})
         observed = quota.get("observed_at", provider.get("checked_at") if name == "codex" else None)
@@ -378,9 +408,11 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
                                     -c["slack_percent"] if c["slack_percent"] is not None else 0,
                                     c["preference_rank"] if c["preference_rank"] is not None else 999))
     chosen = next((c for c in candidates if c["eligible"]), None)
-    ceiling = chosen["quality_tier"] if chosen else math.inf
-    unverified = next((c for c in candidates if not c["eligible"] and c["quality_tier"] is not None
-                       and c["quality_tier"] < ceiling and set(c["reasons"]) <= UNMEASURED), None)
+    # A route blocked only by missing measurements that would otherwise sort ahead of the pick: a better
+    # tier, or the same tier with more spare allowance. Native Claude never qualifies automatically, so
+    # without the second case a measured route in its tier would hide it however far behind pace it is.
+    ahead = candidates[:next(i for i, c in enumerate(candidates) if c is chosen)] if chosen else candidates
+    unverified = next((c for c in ahead if c["quality_tier"] is not None and set(c["reasons"]) <= UNMEASURED), None)
     return {"task": task, "reserve_percent": reserve_percent, "max_age_seconds": max_age_seconds,
             "candidates": candidates, "recommended": chosen, "preferred_unverified": unverified,
             "policy": {"execution": "manual", "lead_retains_judgment": True,

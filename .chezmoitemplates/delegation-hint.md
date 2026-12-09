@@ -2,7 +2,7 @@
 ## Delegation
 
 Delegate whenever a workload is a natural fit: independent parts, repetitive work, or an independent review.
-The user authorizes native subagents and installed Codex, Cursor, and Claude workers.
+The user authorizes native subagents and installed Codex, Cursor, Claude, and Antigravity workers.
 Keep design, judgment, and final acceptance with the lead.
 Route for quality first; among routes of comparable quality, use the subscription with the most allowance left unused before its reset.
 A native subagent is one of those routes: before any spawn or CLI dispatch, check the session's capacity line or `agent-capacity`, and name the model.

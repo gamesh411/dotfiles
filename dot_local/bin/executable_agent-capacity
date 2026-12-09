@@ -9,7 +9,7 @@ from login state, elapsed reset timestamps, plan names or model catalog entries.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -290,6 +290,142 @@ def parse_cli_models(text):
     return entries
 
 
+# `agy models` prints one tab-separated id and label per row after a progress line.
+AGY_MODEL_ROW = re.compile(r"^(" + MODEL_ID + r")\t+\S")
+AGY_WINDOWS = {"weekly": 10080, "5h": 300}
+
+
+def parse_agy_models(text):
+    entries, seen = [], set()
+    for line in ANSI.sub("", text).splitlines():
+        match = AGY_MODEL_ROW.match(line)
+        if match and identifier(match.group(1)) and match.group(1) not in seen:
+            seen.add(match.group(1))
+            entries.append({"id": match.group(1), "model": match.group(1)})
+    return entries
+
+
+def agy_pool(group, buckets):
+    """Name a quota group by its bucket ids, then by its title; an unrecognised group maps to no model."""
+    ids = [bucket.get("id") for bucket in buckets]
+    for prefix, pool in (("gemini-", "antigravity_gemini"), ("3p-", "antigravity_third_party")):
+        if ids and all(isinstance(i, str) and i.startswith(prefix) for i in ids):
+            return pool
+    name = group.get("name") if isinstance(group.get("name"), str) else ""
+    if name.startswith("Gemini"):
+        return "antigravity_gemini"
+    if name.startswith("Claude"):
+        return "antigravity_third_party"
+    return "antigravity_unknown_group"
+
+
+def parse_agy_usage(raw, now=None):
+    """Quota as Antigravity's own `usage --json` reports it for the signed-in account, without a model turn."""
+    if not isinstance(raw, dict) or raw.get("status") != "SUCCESS":
+        raise ProbeError("usage_incomplete")
+    data = (raw.get("command") or {}).get("data") if isinstance(raw.get("command"), dict) else None
+    groups = data.get("groups") if isinstance(data, dict) else None
+    if not isinstance(groups, list) or not groups:
+        raise ProbeError("invalid_response")
+    now = now or datetime.now(timezone.utc)
+    windows = []
+    for group in groups:
+        buckets = group.get("buckets") if isinstance(group, dict) else None
+        if not isinstance(buckets, list) or not all(isinstance(bucket, dict) for bucket in buckets):
+            raise ProbeError("invalid_response")
+        scope = agy_pool(group, buckets)
+        for bucket in buckets:
+            window = bucket.get("window")
+            fraction, minutes = bucket.get("remaining_fraction"), AGY_WINDOWS.get(window) if isinstance(window, str) else None
+            if type(fraction) not in (int, float) or not 0 <= fraction <= 1:
+                raise ProbeError("invalid_response")
+            remaining = round(100.0 * fraction, 4)
+            # The text report leaves an untouched window's reset cell empty; treat an empty value as absent.
+            reset, inferred = bucket.get("reset_time") or None, False
+            if isinstance(reset, str):
+                try:
+                    end = datetime.fromisoformat(reset.replace("Z", "+00:00"))
+                except ValueError:
+                    raise ProbeError("invalid_response") from None
+                if end.tzinfo is None:
+                    raise ProbeError("invalid_response")
+                reset = end.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+            elif reset is None and remaining == 100 and minutes is not None:
+                # An untouched window reports no reset: its clock starts on first use, so the earliest
+                # reset is one full window from now and the pool is exactly on pace, not ahead of it.
+                reset = (now + timedelta(minutes=minutes)).isoformat(timespec="seconds").replace("+00:00", "Z")
+                inferred = True
+            else:
+                reset = None
+            windows.append({"scope": scope, "name": identifier(bucket.get("id")) or identifier(bucket.get("window")),
+                            "used_percent": round(100.0 - remaining, 4), "remaining_percent": remaining,
+                            "resets_at": reset, "reset_inferred": inferred,
+                            "window_minutes": minutes, "status": "known"})
+    if not windows:
+        raise ProbeError("invalid_response")
+    return {"status": "ok", "source": "agy usage --json", "buckets": [], "ordinary_usage_allowed": None,
+            "observed_at": utc_now(), "windows": windows,
+            # The CLI answers for the account it is signed in to, so there is no second identity to match.
+            "usage_account_matches_cli": True, "reason": None}
+
+
+def probe_antigravity(timeout, binary=None, runner=None):
+    """Antigravity's `agy` has no status command: a successful usage reply is the sign-in evidence."""
+    runner = runner or capture
+    result = base_result("antigravity")
+    binary = binary or shutil.which("agy")
+    if not binary:
+        result["status"] = "unavailable"
+        add_error(result, "executable", ProbeError("not_found"))
+        return result
+    deadline = time.monotonic() + timeout
+    result["notes"].append("Gemini models and the Claude models Antigravity serves draw on separate pools.")
+    try:
+        # agy prints its help on stderr.
+        code, help_text = runner([binary, "--help"], deadline, stderr_to_stdout=True)
+        help_text = ANSI.sub("", help_text)
+        if code or "Available subcommands:" not in help_text:
+            raise ProbeError("command_failed")
+    except ProbeError as error:
+        add_error(result, "help", error)
+        result["status"] = "partial"
+        return result
+    if has_command(help_text, "models"):
+        result["models"]["source"] = "agy models"
+        try:
+            code, output = runner([binary, "models"], deadline)
+            if code:
+                raise ProbeError("command_failed")
+            models = parse_agy_models(output)
+            if not models:
+                raise ProbeError("unrecognized_model_output")
+            result["models"].update({"status": "ok", "entries": models})
+        except ProbeError as error:
+            add_error(result, "models", error)
+    else:
+        result["models"].update({"status": "unsupported", "reason": "no_native_model_listing_advertised"})
+    if has_command(help_text, "usage"):
+        result["quota"].update({"source": "agy usage --json", "reason": None})
+        result["auth"]["source"] = "agy usage --json"
+        try:
+            code, output = runner([binary, "usage", "--json"], deadline)
+            try:
+                raw = json.loads(output)
+            except ValueError:
+                raise ProbeError("command_failed" if code else "invalid_response") from None
+            if code:
+                raise ProbeError("command_failed")
+            result["quota"] = parse_agy_usage(raw)
+            result["auth"]["status"] = "authenticated"
+        except ProbeError as error:
+            result["quota"]["reason"] = error.code
+            add_error(result, "quota", error)
+    else:
+        result["quota"]["reason"] = "not_exposed_by_verified_cli_commands"
+    result["status"] = "ok" if result["quota"]["status"] == "ok" and result["models"]["status"] == "ok" else "partial"
+    return result
+
+
 def process_environment():
     env = os.environ.copy()
     env.update({"NO_COLOR": "1", "TERM": "dumb", "NO_OPEN_BROWSER": "1",
@@ -326,12 +462,15 @@ def terminate_process_group(proc):
         pass
 
 
-def capture(argv, deadline):
+def capture(argv, deadline, stderr_to_stdout=False):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ProbeError("timeout")
     try:
-        proc = subprocess.Popen(argv, **_popen_kwargs(stdin=subprocess.DEVNULL))
+        streams = {"stdin": subprocess.DEVNULL}
+        if stderr_to_stdout:
+            streams["stderr"] = subprocess.STDOUT
+        proc = subprocess.Popen(argv, **_popen_kwargs(**streams))
     except (OSError, ValueError):
         raise ProbeError("launch_failed") from None
     try:
@@ -348,7 +487,8 @@ def capture(argv, deadline):
 
 
 def _popen_kwargs(**streams):
-    kwargs = dict(stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=process_environment(), **streams)
+    kwargs = dict(stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=process_environment())
+    kwargs.update(streams)
     # setsid is POSIX-only. On Windows the app-server reader uses a thread
     # because select() waits on sockets, not pipes.
     if os.name == "posix":
@@ -688,6 +828,10 @@ def human_summary(report):
     return "\n".join(lines)
 
 
+# Listed in display order.
+POOL_LABELS = {("antigravity_gemini",): "Gemini", ("antigravity_third_party",): "Claude"}
+
+
 def brief_summary(report, inside_t3=False):
     """One line for a SessionStart hook: live headroom per provider plus a suggested worker per task class.
 
@@ -704,15 +848,29 @@ def brief_summary(report, inside_t3=False):
         if not measured:
             parts.append(provider + " unknown")
             continue
-        eligible = [c for c in measured if c["eligible"]]
-        best = max(eligible or measured, key=lambda c: c["remaining_percent"])
-        known = [w for w in best["windows"] if w["remaining_percent"] is not None]
-        binding = min(known, key=lambda w: w["remaining_percent"]) if known else None
-        reset = " until " + binding["resets_at"][:16].replace("T", " ") + "Z" if binding and binding.get("resets_at") else ""
-        # Eligibility is per task class: a provider suggested for any class is not a manual pick.
-        automatic = any(c["eligible"] for r in routes.values() for c in r["candidates"] if c["provider"] == provider)
-        manual = "" if automatic else " (manual pick)"
-        parts.append("{} {:.0f}% left{}{}".format(provider, best["remaining_percent"], reset, manual))
+        # A provider with separately limited model groups shows each, or one full pool would hide a drained one.
+        pools = {label: [] for label in POOL_LABELS.values()}
+        for candidate in measured:
+            pools.setdefault(POOL_LABELS.get(tuple(candidate.get("scopes", ()))), []).append(candidate)
+        pools = {label: members for label, members in pools.items() if members}
+        if None in pools:
+            pools = {None: measured}
+        for label, members in pools.items():
+            eligible = [c for c in members if c["eligible"]]
+            best = max(eligible or members, key=lambda c: c["remaining_percent"])
+            known = [w for w in best["windows"] if w["remaining_percent"] is not None]
+            binding = min(known, key=lambda w: w["remaining_percent"]) if known else None
+            if binding and binding.get("reset_inferred"):
+                reset = ", window not started"
+            elif binding and binding.get("resets_at"):
+                reset = " until " + binding["resets_at"][:16].replace("T", " ") + "Z"
+            else:
+                reset = ""
+            # Eligibility is per task class: a provider suggested for any class is not a manual pick.
+            automatic = any(c["eligible"] for r in routes.values() for c in r["candidates"] if c["provider"] == provider)
+            manual = "" if automatic else " (manual pick)"
+            name = provider + (" " + label if label else "")
+            parts.append("{} {:.0f}% left{}{}".format(name, best["remaining_percent"], reset, manual))
     def route(candidate):
         return candidate["provider"] + "/" + candidate["model_id"]
     suggestions = []
@@ -725,10 +883,13 @@ def brief_summary(report, inside_t3=False):
     return ("Delegation capacity (read-only, no inference): " + "; ".join(parts)
             + ". Suggested workers: " + "; ".join(suggestions)
             + ". Quality tier first, then the pool with the most unused allowance; this applies to native subagent"
-            + " spawns too. Prefer an unverified higher-tier route unless a check shows it constrained;"
+            + " spawns too. Prefer a route marked quota unverified unless a check shows it constrained;"
             + " choose manually where none is automatic, per the shared delegation policy."
             # T3 Code forbids falling back to worker CLIs, so the route has to be named here.
             + (" Inside T3 Code, dispatch with delegate_task." if inside_t3 else ""))
+
+
+PROVIDERS = ("codex", "claude", "cursor", "antigravity")
 
 
 def positive_timeout(value):
@@ -744,7 +905,7 @@ def positive_timeout(value):
 def main():
     from agent_capacity.routing import TASKS
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", choices=("all", "codex", "claude", "cursor"), default="all")
+    parser.add_argument("--provider", choices=("all",) + PROVIDERS, default="all")
     parser.add_argument("--json", action="store_true", help="Emit sanitized JSON; partial/unknown results intentionally exit zero")
     parser.add_argument("--task", choices=TASKS, help="Add quota-aware worker advice; never launches a worker")
     parser.add_argument("--reserve-percent", type=float, default=15, help="Local routing reserve, default 15%%; not a provider limit")
@@ -769,10 +930,14 @@ def main():
         if os.environ.get("AGENT_DELEGATION_DEPTH") == "1" or os.environ.get("AGENT_CAPACITY_BRIEF"):
             return 0
         os.environ["AGENT_CAPACITY_BRIEF"] = "1"
-    providers = ["codex", "claude", "cursor"] if args.provider == "all" else [args.provider]
+    providers = list(PROVIDERS) if args.provider == "all" else [args.provider]
     def probe(provider):
         try:
-            return probe_codex(args.timeout) if provider == "codex" else probe_cli(provider, args.timeout, quota_probe=probe_usage)
+            if provider == "codex":
+                return probe_codex(args.timeout)
+            if provider == "antigravity":
+                return probe_antigravity(args.timeout)
+            return probe_cli(provider, args.timeout, quota_probe=probe_usage)
         except Exception:
             # Do not leak arbitrary exception text, which can contain auth data.
             result = base_result(provider)

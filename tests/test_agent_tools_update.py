@@ -23,8 +23,8 @@ updater = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(updater)
 
 
-def result(ok=True, stdout="", reason=None):
-    return {"ok": ok, "stdout": stdout, "code": 0 if ok else 1,
+def result(ok=True, stdout="", reason=None, stderr=""):
+    return {"ok": ok, "stdout": stdout, "stderr": stderr, "code": 0 if ok else 1,
             "reason": reason if reason else None if ok else "command_failed"}
 
 
@@ -56,7 +56,9 @@ class UpdaterTests(unittest.TestCase):
         if argv[1:] == ["root", "--global"]:
             return result(stdout=str(self.npm_root))
         if argv[-1] == "--help":
-            return result(stdout="Commands:\n  update [flags]  Update installation\n")
+            listing = "Commands:\n  update [flags]  Update installation\n"
+            # agy prints its help on stderr.
+            return result(stderr=listing) if Path(argv[0]).name == "agy" else result(stdout=listing)
         return result()
 
     def plan(self, runner=None, os_name="posix"):

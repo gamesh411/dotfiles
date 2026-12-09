@@ -11,6 +11,7 @@ HINT_PATH = ROOT / ".chezmoitemplates" / "delegation-hint.md"
 SURFACES = [
     "dot_agents/DELEGATION-HINT.md.tmpl",
     "dot_claude/CLAUDE.md.tmpl",
+    "dot_gemini/GEMINI.md.tmpl",
     "dot_cursor/rules/general-guidelines.mdc.tmpl",
     "private_dot_kiro/steering/general-guidelines.md.tmpl",
 ]
@@ -71,6 +72,7 @@ class DelegationTemplatesTest(unittest.TestCase):
 
     def test_every_client_receives_the_same_guideline_sections(self):
         claude = self.render("dot_claude/CLAUDE.md.tmpl")
+        antigravity = self.render("dot_gemini/GEMINI.md.tmpl")
         codex = self.codex_instructions()
         cursor = "".join(self.render("dot_cursor/rules/" + name) for name in (
             "general-guidelines.mdc.tmpl", "open-brain.mdc.tmpl", "agentic-workflow.mdc.tmpl"))
@@ -83,7 +85,8 @@ class DelegationTemplatesTest(unittest.TestCase):
             "Read the surrounding code before editing it.",
             "One task, one thread: this loop covers most work.",
         ):
-            for client, text in (("claude", claude), ("codex", codex), ("cursor", cursor), ("kiro", kiro)):
+            for client, text in (("claude", claude), ("antigravity", antigravity), ("codex", codex),
+                                 ("cursor", cursor), ("kiro", kiro)):
                 with self.subTest(client=client, sentence=sentence):
                     self.assertEqual(text.count(sentence), 1)
 
@@ -97,6 +100,10 @@ class DelegationTemplatesTest(unittest.TestCase):
     def test_codex_instructions_fit_the_project_doc_limit(self):
         # Codex truncates combined instructions at 32 KiB by default.
         self.assertLess(len(self.codex_instructions().encode()), 24 * 1024)
+
+    def test_antigravity_rules_fit_the_rule_size_limit(self):
+        # agy cuts a rule file's ending off past 24 KB, silently.
+        self.assertLess(len(self.render("dot_gemini/GEMINI.md.tmpl").encode()), 20 * 1024)
 
     def test_workflow_asks_agents_only_for_skills_they_can_invoke(self):
         workflow = (ROOT / ".chezmoitemplates" / "guidelines-workflow.md").read_text()

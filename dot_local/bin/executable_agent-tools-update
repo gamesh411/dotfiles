@@ -18,7 +18,7 @@ NPM_TOOLS = {
     "tasks-axi": "tasks-axi", "@openai/codex": "codex",
     "@anthropic-ai/claude-code": "claude",
 }
-NATIVE_TOOLS = ("cursor-agent", "treehouse", "kiro-cli")
+NATIVE_TOOLS = ("cursor-agent", "treehouse", "kiro-cli", "agy")
 
 
 def run(argv, timeout):
@@ -27,7 +27,8 @@ def run(argv, timeout):
         completed = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                                    check=False)
         return {"ok": completed.returncode == 0, "code": completed.returncode,
-                "stdout": completed.stdout, "reason": None if completed.returncode == 0 else "command_failed"}
+                "stdout": completed.stdout, "stderr": completed.stderr,
+                "reason": None if completed.returncode == 0 else "command_failed"}
     except subprocess.TimeoutExpired:
         return {"ok": False, "code": None, "stdout": "", "reason": "timeout"}
     except OSError:
@@ -136,7 +137,9 @@ def plan(which=shutil.which, runner=run, resolve=lambda path: Path(path).resolve
             help_result = runner([executable, "--help"], 15)
             if help_result["ok"] and "--help-all" in help_result["stdout"]:
                 help_result = runner([executable, "--help-all"], 15)
-            if help_result["ok"] and re.search(r"^\s+update(?:\s|\[|$)", help_result["stdout"], re.M):
+            # agy prints its help on stderr.
+            help_text = help_result["stdout"] or help_result.get("stderr", "")
+            if help_result["ok"] and re.search(r"^\s+update(?:\s|\[|$)", help_text, re.M):
                 actions.append({"id": "native-" + binary, "tools": [binary],
                                 "argv": [executable, "update"]})
             else:

@@ -92,7 +92,9 @@ class TaskPreferenceTest(unittest.TestCase):
         expected = {"tiny": ("codex", "luna"), "routine": ("claude", "opus"),
                     "substantial": ("claude", "opus"), "review": ("codex", "sol"),
                     "research": ("codex", "sol"), "computer_use": ("codex", "sol"),
-                    "aesthetic": ("claude", "fable")}
+                    "aesthetic": ("claude", "fable"),
+                    # Neon leads these; without Antigravity the next tier's Claude takes them.
+                    "writing": ("claude", "opus"), "performance": ("claude", "opus")}
         self.assertEqual(set(expected), set(routing.TASKS))
         for task, route in expected.items():
             with self.subTest(task=task):
@@ -110,9 +112,10 @@ class TaskPreferenceTest(unittest.TestCase):
         self.assertIsNone(self.recommend("computer_use", constrained=("codex",)))
 
     def test_non_code_work_reaches_claude_only_as_a_fallback(self):
-        for task in ("tiny", "review", "research", "computer_use"):
+        for task in ("tiny", "review", "research", "computer_use", "writing"):
             with self.subTest(task=task):
-                self.assertNotIn("claude", {name for name, _ in routing.TIERS[task][0]})
+                # Antigravity serves Claude models too, so the family is what counts.
+                self.assertFalse({family for _, family in routing.TIERS[task][0]} & set(routing.CLAUDE_FAMILIES))
 
     def test_grok_fast_ranks_where_haiku_does_except_on_tiny_work(self):
         # The user rates Grok Fast as Haiku-class but wants Cursor used, so it

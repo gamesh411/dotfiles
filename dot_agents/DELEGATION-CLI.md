@@ -84,6 +84,36 @@ The auth-file path was live-checked on 2026-10-14 and matched the CLI account.
 An API-key or alternate endpoint override is not treated as included personal quota.
 HTTP 429 reports a retry delay when available; wait for that delay instead of repeatedly probing.
 
+## Antigravity
+
+Antigravity's CLI is `agy`.
+It prints its help on stderr, so a probe that reads only stdout sees nothing.
+`agy models` lists one id per effort (`gemini-4-neon-medium`, `claude-opus-5-5-medium`) as tab-separated id and label rows; `--model` also accepts the base id with `--effort`, verified with a real request on 2026-12-09.
+
+For read-only work, run from the task's directory:
+
+```sh
+AGENT_DELEGATION_DEPTH=1 agy --model gemini-4-neon --effort medium \
+  --mode plan --sandbox --output-format json --print-timeout 600s \
+  -p "$(cat work/worker-brief.txt)" < /dev/null > work/worker-result.json
+```
+
+`-p` takes the prompt as its value: put it last, or a flag that follows it becomes the prompt.
+The JSON reply carries `status`, `response`, `num_turns` and token counts.
+Plan mode blocked both a file-edit tool and a shell write in a 2026-12-09 check; `--sandbox` adds terminal restrictions on top.
+For authorized edits, use `--mode accept-edits` with `--sandbox` in the assigned worktree; a headless file edit worked that way on 2026-12-09.
+Never add `--dangerously-skip-permissions`.
+
+`agy` reads `~/.gemini/GEMINI.md` as its global rules, rendered from chezmoi with the shared hint and guidelines like the other clients.
+It cuts a rule file off past 24 KB without warning, which a template test guards.
+
+Quota comes from `agy usage --json` with no model turn (`num_turns` is 0).
+It reports two groups, each with a weekly and a five-hour window: Gemini Models (Neon, Carbon, Hydrogen, the Orchestrators) and "Claude and GPT models" (Claude Opus and Sonnet).
+`remaining_fraction` is the remaining share, consumed in proportion to token cost, so lower effort lasts longer.
+A window not yet used has no `reset_time`; the helper treats it as starting now.
+A reply whose `status` is not `SUCCESS` leaves sign-in and quota unknown.
+`agy` has no status command, so a successful usage reply is the sign-in evidence, for the account the CLI uses.
+
 ## Claude
 
 Check `claude auth status --json` and `claude --help`. Select a model accepted by the installed client and account; aliases and availability change.
@@ -109,7 +139,7 @@ Use the minimum remaining allowance across the common session/week and applicabl
 
 ## Routing and another machine
 
-For quota-based advice, use `~/.local/bin/agent-capacity --json --task routine` (or `tiny` / `substantial` / `review` / `research` / `computer_use` / `aesthetic`). Inspect `routing.recommended`, candidate reasons, and the observation timestamp. Advice never starts a worker. `--reserve-percent 15` is the default local reserve and can be adjusted for the batch. A partial result intentionally exits zero; JSON status fields determine readiness. Reuse fresh output for up to ten minutes; refresh after substantial work or a quota error, respecting server retry delays.
+For quota-based advice, use `~/.local/bin/agent-capacity --json --task routine` (or `tiny` / `substantial` / `review` / `research` / `computer_use` / `aesthetic` / `writing` / `performance`). Inspect `routing.recommended`, candidate reasons, and the observation timestamp. Advice never starts a worker. `--reserve-percent 15` is the default local reserve and can be adjusted for the batch. A partial result intentionally exits zero; JSON status fields determine readiness. Reuse fresh output for up to ten minutes; refresh after substantial work or a quota error, respecting server retry delays.
 
 Chezmoi manages `~/.local/bin/agent-capacity`, its standard-library modules under `~/.local/lib/agent_capacity/`, both shared delegation documents, and the existing native instruction pointers.
 Deploy the helper and modules together.

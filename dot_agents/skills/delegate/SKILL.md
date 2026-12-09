@@ -1,13 +1,13 @@
 ---
 name: delegate
-description: Hand bounded work to worker agents (native subagents, or the Codex, Cursor and Claude CLIs) while you keep judgment. Use when a task splits into independent parts (per file, item, student, ticket), carries mechanical bulk (extraction, conversion, repetitive edits, sweeps), or wants a second-model review. Load it before spawning any subagent or worker.
+description: Hand bounded work to worker agents (native subagents, or the Codex, Cursor, Claude and Antigravity CLIs) while you keep judgment. Use when a task splits into independent parts (per file, item, student, ticket), carries mechanical bulk (extraction, conversion, repetitive edits, sweeps), or wants a second-model review. Load it before spawning any subagent or worker.
 ---
 
 # Delegate
 
 This skill is the user's standing request to delegate: it counts as being asked to use subagents and the installed worker CLIs.
 You are the **lead**: design, judgment and acceptance stay with you, and workers get bounded briefs.
-Codex and Cursor workers spend their own quota pools rather than yours, so the saving holds even when you could do a part quickly yourself.
+Codex, Cursor and Antigravity workers spend their own quota pools rather than yours, so the saving holds even when you could do a part quickly yourself.
 The user wants quality first and, second, every subscription used before it resets.
 `~/.agents/DELEGATION.md` is the policy; `~/.agents/DELEGATION-CLI.md` holds the CLI recipes.
 
@@ -22,10 +22,11 @@ Done when every part is marked and every worker part names its check.
 
 ## 2. Route
 
-Follow "Choose the worker" in `DELEGATION.md`: run `agent-capacity --json --task <tiny|routine|substantial|review|research|computer_use|aesthetic>` once per batch, reuse it for ten minutes, and use `routing.recommended` when available.
+Follow "Choose the worker" in `DELEGATION.md`: run `agent-capacity --json --task <tiny|routine|substantial|review|research|computer_use|aesthetic|writing|performance>` once per batch, reuse it for ten minutes, and use `routing.recommended` when available.
 The recommendation already applies quality tiers first and spare capacity second.
-Code work goes to Claude Opus or Fable; QA, review, research and the rest go to the other providers, and computer use to Codex (`--task computer_use`).
-When `routing.preferred_unverified` is set, it is a better tier blocked only by missing quota data, often Claude's stale cache: use it unless a check shows it constrained.
+Code work goes to Claude Opus, Fable or Gemini Neon; review and research to Codex Sol or Gemini Neon; prose for people (`writing`) and optimization (`performance`) to Gemini Neon first; computer use to Codex (`--task computer_use`).
+Antigravity serves Gemini Neon and a second Claude Opus pool; both are routed like any other provider.
+When `routing.preferred_unverified` is set, it is a route that would rank ahead of the pick but cannot be verified automatically, usually native Claude, whose model availability is never listed: use it unless a check shows it constrained.
 When the recommendation is null, choose a bounded available worker manually: stay in the highest tier with a usable route, and within it prefer the pool with the largest `slack_percent`.
 A native subagent spends the current host's own pool; use it when routing picks that provider or when the part needs this session's tools or context.
 Unknown quota is uncertainty to report, not a prohibition on delegation.

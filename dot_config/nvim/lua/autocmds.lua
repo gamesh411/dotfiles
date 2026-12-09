@@ -99,17 +99,17 @@ end, { desc = "Update all plugins" })
 vim.api.nvim_create_autocmd("BufEnter", {
   group = augroup("TerminalEnterInsert", {}),
   callback = function()
-      if vim.o.buftype == 'terminal' then
-          vim.cmd 'startinsert!'
-      end
+    if vim.o.buftype == "terminal" then
+      vim.cmd("startinsert!")
+    end
   end,
 })
 
 -- switch to the current Oil dir
-vim.api.nvim_create_autocmd('FileType', {
-    group = augroup("OilAutoChdir", {}),
-    pattern = 'oil',
-    callback = function()
-        vim.cmd.lchdir(require('oil').get_current_dir())
-    end
+vim.api.nvim_create_autocmd("FileType", {
+  group = augroup("OilAutoChdir", {}),
+  pattern = "oil",
+  callback = function()
+    vim.cmd.lchdir(require("oil").get_current_dir())
+  end,
 })

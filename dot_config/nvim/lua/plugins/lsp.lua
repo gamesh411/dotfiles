@@ -22,8 +22,8 @@ vim.lsp.config("lua_ls", {
   settings = {
     Lua = {
       workspace = {
-          checkThirdParty = false,
-          library = { vim.env.VIMRUNTIME }
+        checkThirdParty = false,
+        library = { vim.env.VIMRUNTIME },
       },
       telemetry = { enable = false },
     },

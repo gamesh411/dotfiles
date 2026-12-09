@@ -1,6 +1,8 @@
 local function lsp_server()
   local clients = vim.lsp.get_clients({ bufnr = 0 })
-  if #clients == 0 then return "" end
+  if #clients == 0 then
+    return ""
+  end
   local names = {}
   for _, c in ipairs(clients) do
     table.insert(names, c.name)

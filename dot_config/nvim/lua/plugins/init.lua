@@ -5,7 +5,9 @@ if not in_vscode then
   vim.api.nvim_create_autocmd("PackChanged", {
     callback = function(ev)
       local d = ev.data
-      if d.kind ~= "install" and d.kind ~= "update" then return end
+      if d.kind ~= "install" and d.kind ~= "update" then
+        return
+      end
       if d.spec.name == "telescope-fzf-native.nvim" then
         vim.system({ "make" }, { cwd = d.path }):wait()
       end

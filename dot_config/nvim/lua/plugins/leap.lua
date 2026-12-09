@@ -4,7 +4,9 @@ local leap = require("leap")
 vim.keymap.set({ "n", "x", "o" }, "s", "<Plug>(leap)")
 vim.keymap.set("n", "S", "<Plug>(leap-from-window)")
 
-vim.keymap.set("x", "x", function() require('leap').visit({ jumper = false }) end, { desc = "Exchange regions"})
+vim.keymap.set("x", "x", function()
+  require("leap").visit({ jumper = false })
+end, { desc = "Exchange regions" })
 -- Exchange 2 arguments
 vim.keymap.set("n", "X", function()
   vim.cmd("normal viayf,wviapF,bviap")
@@ -19,12 +21,9 @@ vim.api.nvim_create_autocmd("User", {
   pattern = "VisitDone",
   group = vim.api.nvim_create_augroup("LeapVisit", {}),
   callback = function(event)
-    local started_from_visual = event.data.mode:match('^[vV\22]')
-    if
-        (vim.v.operator == "y" or started_from_visual)
-        and event.data.register:match('[+"]')
-    then
-        vim.cmd("normal! p")
+    local started_from_visual = event.data.mode:match("^[vV\22]")
+    if (vim.v.operator == "y" or started_from_visual) and event.data.register:match('[+"]') then
+      vim.cmd("normal! p")
     end
   end,
 })
@@ -38,10 +37,7 @@ end)
 
 -- Preview filter: reduce visual noise
 leap.opts.preview = function(ch0, ch1, ch2)
-  return not (
-    ch1:match("%s")
-    or (ch0:match("%a") and ch1:match("%a") and ch2:match("%a"))
-  )
+  return not (ch1:match("%s") or (ch0:match("%a") and ch1:match("%a") and ch2:match("%a")))
 end
 
 -- Traversal keys: repeat previous search with <cr>/<bs>
@@ -78,7 +74,7 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
     local is_search_cmd = (ev.cmdtype == "/") or (ev.cmdtype == "?")
     vim.schedule(function()
       local cnt = vim.fn.searchcount().total
-      if is_search_cmd and (not ev.abort) and (cnt > 1) then
+      if is_search_cmd and not ev.abort and (cnt > 1) then
         local labels = leap.opts.safe_labels:gsub("[nN]", "")
         local vim_opts = { ["wo.conceallevel"] = vim.wo.conceallevel }
         leap.leap({

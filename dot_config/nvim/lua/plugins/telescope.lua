@@ -8,11 +8,7 @@ local function get_targets(picker)
   local wininfo = vim.fn.getwininfo(picker.results_win)[1]
   local bottom = wininfo.botline - 2
   local top = math.max(
-    scroller.top(
-      picker.sorting_strategy,
-      picker.max_results,
-      picker.manager:num_results()
-    ),
+    scroller.top(picker.sorting_strategy, picker.max_results, picker.manager:num_results()),
     wininfo.topline - 1
   )
   local targets = {}

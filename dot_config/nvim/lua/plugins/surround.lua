@@ -32,7 +32,9 @@ local surround_ids = {
 
 local function open_surround_hint(surr_type)
   local items = surround_ids[surr_type]
-  if not items then return end
+  if not items then
+    return
+  end
   local key_width = 0
   for _, item in ipairs(items) do
     key_width = math.max(key_width, #item[1])
@@ -82,10 +84,14 @@ vim.fn.getcharstr = function(...)
     if info and info.source:find("mini/surround%.lua$") then
       local _, surr_type = debug.getlocal(level, 1)
       local close = open_surround_hint(surr_type)
-      if not close then break end
+      if not close then
+        break
+      end
       local ok, res = pcall(getcharstr, ...)
       close()
-      if not ok then error(res, 0) end
+      if not ok then
+        error(res, 0)
+      end
       return res
     end
   end

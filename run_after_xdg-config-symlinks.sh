@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # When XDG_CONFIG_HOME is a machine-specific dir (e.g. ~/.config-ubuntu-24.04),
-# point its chezmoi-managed entries at the canonical ~/.config / ~/.cursor paths.
+# point its chezmoi-managed entries at the canonical ~/.config paths.
 set -euo pipefail
 
 xdg="${XDG_CONFIG_HOME:-}"
@@ -23,7 +23,3 @@ link_dir() {
 for name in nvim ghostty zellij; do
   link_dir "$HOME/.config/$name" "$xdg/$name"
 done
-
-# Cursor CLI follows XDG_CONFIG_HOME/cursor; chezmoi tracks ~/.cursor.
-# Directory symlink so atomic writes (cli-config.json) stay on the managed tree.
-link_dir "$HOME/.cursor" "$xdg/cursor"

@@ -49,6 +49,10 @@ class DelegationTemplatesTest(unittest.TestCase):
 
     def test_native_instruction_surfaces_render_same_hint(self):
         hint = HINT_PATH.read_text().rstrip()
+        self.assertIn("Grok Build", hint)
+        self.assertIn("Grok models only", hint)
+        self.assertIn("T3 Code", hint)
+        self.assertNotIn("Codex, Cursor", hint)
         for source in SURFACES:
             with self.subTest(source=source):
                 rendered = self.render(source)

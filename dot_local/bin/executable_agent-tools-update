@@ -18,7 +18,7 @@ NPM_TOOLS = {
     "tasks-axi": "tasks-axi", "@openai/codex": "codex",
     "@anthropic-ai/claude-code": "claude",
 }
-NATIVE_TOOLS = ("cursor-agent", "treehouse", "kiro-cli", "agy")
+NATIVE_TOOLS = ("grok", "treehouse", "kiro-cli", "agy")
 
 
 def run(argv, timeout):
@@ -101,12 +101,13 @@ def plan(which=shutil.which, runner=run, resolve=lambda path: Path(path).resolve
         except (ValueError, KeyError, TypeError):
             problem("npm", "global_inventory_unavailable")
             dependencies = {}
+            root = None
         packages = []
         for package, binary in NPM_TOOLS.items():
             if package not in dependencies:
                 continue
             executable = which(binary)
-            if executable and inside(resolve(executable), root / package):
+            if root is not None and executable and inside(resolve(executable), root / package):
                 packages.append(package + "@latest")
                 handled.add(binary)
             else:
@@ -118,6 +119,13 @@ def plan(which=shutil.which, runner=run, resolve=lambda path: Path(path).resolve
     brew_groups = {}
     for binary in sorted(set(NPM_TOOLS.values()) | set(NATIVE_TOOLS)):
         executable = which(binary)
+        # A migrated host may have only the old link. Never update a standalone Cursor installation.
+        if binary == "grok" and not executable:
+            executable = which("cursor-agent")
+            if executable:
+                help_result = runner([executable, "--help"], 15)
+                if not help_result["ok"] or not re.search(r"^Usage: grok\s", help_result["stdout"], re.M):
+                    continue
         if not executable or binary in handled:
             continue
         owner = brew_owner(resolve(executable))

@@ -50,13 +50,8 @@ def _model_version(value):
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
 
-def _cursor_effort(model_id, effort_flag=False):
-    match = re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*(?:-(low|medium|high|xhigh)-fast)?", model_id)
-    if not match:
-        return None
-    # Grok Build lists the bare model and takes the effort as a flag, so there the wanted effort is
-    # always on offer. The older CLI has no such flag, and a bare id in its list promises nothing.
-    return match.group(1) or (CURSOR_EFFORT if effort_flag else None)
+# Grok Build lists paid models alongside those covered by the subscription.
+GROK_MODEL = re.compile(r"grok-\d+(?:\.\d+)*")
 
 
 def _auth_failure(provider):
@@ -155,9 +150,8 @@ def _scoped_windows(provider, entry, family):
         if not isinstance(raw, dict):
             continue
         scope = raw.get("scope")
-        if provider["provider"] == "cursor":
-            # The older CLI reported a pool per model class; Grok Build reports one figure for the plan.
-            applies = scope in ("cursor_models", "all_models") if family == "grok_fast" else False
+        if provider["provider"] == "grok":
+            applies = scope == "grok_models" and family == "grok"
         elif provider["provider"] == "antigravity":
             # Gemini models share one pool and the Claude models another; a group it cannot name applies to nothing.
             pool = ("antigravity_gemini" if family in GEMINI_FAMILIES
@@ -200,42 +194,54 @@ def _entries(provider):
             and row.get("hidden") is not True]
 
 
-# The user's routing preference per task class, as quality tiers, best first.
-# Quality comes first, so a lower tier is used only when no route above it
-# qualifies. The user also wants every subscription used, so within a tier the
-# pool furthest ahead of its spending pace wins; listed order breaks ties.
-# Code work (routine, substantial, aesthetic) prefers Claude Opus and Fable;
-# everything else goes to the other providers, and computer use only to Codex.
-# The user rates Cursor Grok Fast as Haiku-class, so it ranks where Haiku does,
-# except on tiny work, where it shares Codex's top tier so the Cursor
-# subscription is not starved. Sonnet trails every tier that holds Opus.
-# The user rates Antigravity's Gemini Neon very good all round, the best at
-# prose for people and at performance work, and cheap: it shares the top tier
-# for code, review and research, and leads writing and performance. Antigravity
-# also serves Claude Opus and Sonnet from a separate pool, which ranks wherever
-# the native Claude model does. Other Gemini models are unrated and unrouted.
+# Best tier first. Grok shares the tiny tier so the weekly plan can absorb
+# mechanical work. Astra 6.3 shares Neon's writing tier and leads 3D alone.
+ASTRA = ("codex", "astra")
+SOL = ("codex", "sol")
+TERRA = ("codex", "terra")
+LUNA = ("codex", "luna")
+GROK = ("grok", "grok")
+NEON = ("antigravity", "neon")
+FABLE = ("claude", "fable")
+HAIKU = ("claude", "haiku")
 OPUS = [("claude", "opus"), ("antigravity", "opus")]
 SONNET = [("claude", "sonnet"), ("antigravity", "sonnet")]
-NEON = ("antigravity", "neon")
 TIERS = {
-    "tiny": [[("codex", "luna"), ("codex", "terra"), ("cursor", "grok_fast")], [("claude", "haiku")]],
-    "routine": [[OPUS[0], ("claude", "fable"), NEON, OPUS[1]],
-                [("codex", "terra")],
-                [("codex", "luna")],
-                [("cursor", "grok_fast"), ("claude", "haiku")],
-                SONNET],
-    "substantial": [[OPUS[0], ("claude", "fable"), NEON, OPUS[1]], [("codex", "sol")], SONNET],
-    "review": [[("codex", "sol"), NEON], OPUS, SONNET],
-    "research": [[("codex", "sol"), NEON], [("codex", "terra")], [("cursor", "grok_fast"), ("claude", "haiku")]],
-    "computer_use": [[("codex", "sol")], [("codex", "terra")]],
-    "aesthetic": [[("claude", "fable")], [("codex", "astra")]],
-    "writing": [[NEON], [OPUS[0], ("claude", "fable"), OPUS[1]], SONNET],
-    "performance": [[NEON], [OPUS[0], ("claude", "fable"), OPUS[1]], [("codex", "sol")], SONNET],
+    "tiny": [[LUNA, TERRA, GROK, ASTRA], [HAIKU]],
+    "routine": [[ASTRA, NEON, *OPUS, FABLE], [TERRA], [LUNA], [GROK, HAIKU], SONNET],
+    "substantial": [[ASTRA, NEON, *OPUS, FABLE], [SOL], SONNET],
+    "review": [[ASTRA, SOL, NEON], OPUS, SONNET],
+    "research": [[ASTRA, SOL, NEON], [TERRA], [GROK, HAIKU]],
+    "computer_use": [[ASTRA, SOL], [TERRA]],
+    "aesthetic": [[ASTRA, FABLE], [("codex", "legacy_astra")]],
+    "3d": [[ASTRA], [FABLE], [("codex", "legacy_astra")]],
+    "writing": [[ASTRA, NEON], [*OPUS, FABLE], SONNET],
+    "performance": [[ASTRA, NEON], [*OPUS, FABLE], [SOL], SONNET],
 }
-# Cursor work uses the newest Grok version the catalog offers at high effort
-# with Fast serving, so a new release takes over without a config change.
-# Other Grok Fast entries stay visible as candidates but never qualify.
-CURSOR_EFFORT = "high"
+
+# Coarse tie-break only. See DELEGATION.md for the included-usage evidence
+# (Astra 6.3 is close to Sol) and the weaker token-price proxies elsewhere.
+COST_BANDS = {
+    "minimal": ("luna", "haiku"),
+    "low": ("terra",),
+    "standard": ("astra", "sol", "neon", "grok", "sonnet"),
+    "high": ("opus",),
+    "premium": ("fable", "legacy_astra"),
+}
+COST_BY_FAMILY = {family: band for band, families in COST_BANDS.items() for family in families}
+
+
+def _priority(candidate):
+    tier, slack = candidate["quality_tier"], candidate["slack_percent"]
+    # A provider may only report integer usage. Preserve the unrounded
+    # measurement for inspection, but do not route on sub-point jitter.
+    cost = candidate["estimated_cost"]
+    return (tier if tier is not None else math.inf,
+            -round(slack) if slack is not None else math.inf,
+            tuple(COST_BANDS).index(cost) if slack is not None and cost else math.inf,
+            candidate["preference_rank"] if tier is not None else math.inf)
+
+
 # Reasons that only mean the route could not be measured. Claude quota often
 # reads stale, and silently dropping a tier for that would trade away quality.
 UNMEASURED = frozenset({"quota_unknown", "quota_stale", "quota_window_unknown", "quota_window_expired",
@@ -271,13 +277,14 @@ def _candidates(provider):
         for entry in entries:
             match = re.fullmatch(r"gpt-\d+(?:\.\d+)*-(luna|terra|sol|astra)", entry["id"])
             if match:
-                yield entry, match.group(1), True
-    elif name == "cursor":
+                family = match.group(1)
+                if family == "astra" and _model_version(entry["id"]) < (6, 3):
+                    family = "legacy_astra"
+                yield entry, family, True
+    elif name == "grok":
         for entry in entries:
-            if re.fullmatch(r"(?:cursor-)?grok-\d+(?:\.\d+)*(?:-(?:[a-z]+-)*fast)?", entry["id"]):
-                yield entry, "grok_fast", True
-            elif entry["id"] in ("auto", "router"):
-                yield entry, "router", True
+            if GROK_MODEL.fullmatch(entry["id"]):
+                yield entry, "grok", True
     elif name == "antigravity":
         seen = set()
         for entry in entries:
@@ -312,7 +319,7 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
         raise ValueError("max_age_seconds must be positive")
     now, candidates = _now(), []
     for provider in report.get("providers", []):
-        if not isinstance(provider, dict) or provider.get("provider") not in ("codex", "cursor", "claude", "antigravity"):
+        if not isinstance(provider, dict) or provider.get("provider") not in ("codex", "grok", "claude", "antigravity"):
             continue
         name, quota = provider["provider"], provider.get("quota", {})
         observed = quota.get("observed_at", provider.get("checked_at") if name == "codex" else None)
@@ -322,16 +329,18 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
                      if name == "claude" and isinstance(raw, dict) and _applicability_unknown(raw)]
         effort_flag = provider.get("models", {}).get("reasoning_effort_flag") is True
         latest_grok = max((_model_version(entry["id"]) for entry, family, _ in _candidates(provider)
-                           if family == "grok_fast" and _cursor_effort(entry["id"], effort_flag) == CURSOR_EFFORT),
+                           if family == "grok"),
                           default=None)
         for entry, family, advertised in _candidates(provider):
             reasons = []
             rank = _rank(task, name, family)
-            effort = _cursor_effort(entry["id"], effort_flag) if family == "grok_fast" else "low" if task == "tiny" else "medium"
-            if family == "grok_fast" and effort is None:
-                reasons.append("encoded_reasoning_effort_unverified")
-            if family == "grok_fast" and (effort != CURSOR_EFFORT or _model_version(entry["id"]) != latest_grok):
-                reasons.append("cursor_model_not_latest_high_fast")
+            effort = "low" if task == "tiny" else "medium"
+            if family == "grok":
+                effort = "high"
+                if not effort_flag:
+                    reasons.append("reasoning_effort_flag_missing")
+                if _model_version(entry["id"]) != latest_grok:
+                    reasons.append("grok_model_not_latest")
             if rank is None:
                 reasons.append("unsuitable_task_class")
             if _auth_failure(provider):
@@ -350,13 +359,11 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
                 reasons.append("ordinary_usage_disallowed")
             if name != "codex" and quota.get("usage_account_matches_cli") is not True:
                 reasons.append("usage_account_unverified")
-            if name == "cursor" and quota.get("usage_account_matches_cli") is False:
+            if name == "grok" and quota.get("usage_account_matches_cli") is False:
                 reasons.append("usage_account_mismatch")
             if quota.get("reason") in QUOTA_SOURCE_OVERRIDES:
                 reasons.append("quota_source_override")
-            if family == "router":
-                windows, mapping_reasons = [], ["quota_scope_applicability_unknown"]
-            elif name == "codex":
+            if name == "codex":
                 windows, mapping_reasons = _codex_windows(provider, entry)
             else:
                 windows, mapping_reasons = _scoped_windows(provider, entry, family)
@@ -392,21 +399,16 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
                          "availability": availability, "freshness": freshness,
                          "observed_at": observed, "quota_source": quota.get("source"),
                          "remaining_percent": remaining, "slack_percent": slack,
+                         "estimated_cost": COST_BY_FAMILY.get(family),
                          "scopes": sorted({w["scope"] for w in windows}),
                          "windows": windows, "reasons": sorted(set(reasons)), "eligible": not reasons,
                          "service_tier": "default" if name == "codex" else None,
                          "reasoning_effort": effort}
             candidates.append(candidate)
-    # Quality tier first, then unused headroom against each pool's own pace,
-    # then listed preference and latest version. Raw percentages are never
-    # compared across providers; slack is relative to each pool's own window.
+    # Stable sorts put the latest version first when policy keys tie.
     candidates.sort(key=lambda c: _natural(c["model_id"]), reverse=True)
     candidates.sort(key=lambda c: _model_version(c["model_id"]), reverse=True)
-    candidates.sort(key=lambda c: (c["quality_tier"] is None,
-                                    c["quality_tier"] if c["quality_tier"] is not None else 999,
-                                    c["slack_percent"] is None,
-                                    -c["slack_percent"] if c["slack_percent"] is not None else 0,
-                                    c["preference_rank"] if c["preference_rank"] is not None else 999))
+    candidates.sort(key=_priority)
     chosen = next((c for c in candidates if c["eligible"]), None)
     # A route blocked only by missing measurements that would otherwise sort ahead of the pick: a better
     # tier, or the same tier with more spare allowance. Native Claude never qualifies automatically, so
@@ -419,4 +421,6 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
                        "reserve_basis": "local heuristic; requires remaining above reserve",
                        "unknown_fallback": "manual bounded work only; never an automatic recommendation",
                        "cross_provider_percentages": "separate pools, not equally priced tokens",
-                       "spare_capacity": "within one quality tier, prefer the pool furthest ahead of its own even pace"}}
+                       "spare_capacity": "within a tier, highest slack rounded to a whole percentage point",
+                       "estimated_cost": "tie-break for equal measured pace only, from included usage or price proxies",
+                       "cost_bands_low_to_high": list(COST_BANDS)}}

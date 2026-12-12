@@ -60,7 +60,8 @@ class ChezmoiApplyTest(unittest.TestCase):
         listed = {line for line in (ROOT / ".chezmoiremove").read_text().splitlines()
                   if line and not line.startswith("#")}
         skills = ("resolving-merge-conflicts", "writing-great-skills", "find-skills", "open-brain-migrate")
-        self.assertEqual(listed, {"AGENTS.md"} | {
+        self.assertEqual(listed, {"AGENTS.md", ".local/lib/agent_capacity/cursor.py",
+                                  ".agents/skills/teach/GLOSSARY-FORMAT.md"} | {
             f"{client}/skills/{skill}" for client in (".agents", ".claude", ".kiro") for skill in skills})
 
     @unittest.skipUnless(shutil.which("chezmoi"), "chezmoi is required")
@@ -69,7 +70,9 @@ class ChezmoiApplyTest(unittest.TestCase):
             base = Path(directory)
             target = base / "home"
             retired = [target / "AGENTS.md", target / ".agents/skills/find-skills/SKILL.md",
-                       target / ".agents/skills/writing-great-skills/SKILL.md"]
+                       target / ".agents/skills/writing-great-skills/SKILL.md",
+                       target / ".agents/skills/teach/GLOSSARY-FORMAT.md",
+                       target / ".local/lib/agent_capacity/cursor.py"]
             kept = [target / ".agents/skills/no-mistakes/SKILL.md"]
             for path in retired + kept:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +85,7 @@ class ChezmoiApplyTest(unittest.TestCase):
                 "chezmoi", "--source", str(ROOT), "--destination", str(target),
                 "--persistent-state", str(base / "state"), "--cache", str(base / "cache"),
                 "--refresh-externals=never", "--force", "apply", "--exclude=scripts",
-                str(target / "AGENTS.md"), str(target / ".agents"),
+                str(target / "AGENTS.md"), str(target / ".agents"), str(target / ".local/lib/agent_capacity"),
                 str(target / ".claude/skills"), str(target / ".kiro/skills"),
             ], capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -93,6 +96,11 @@ class ChezmoiApplyTest(unittest.TestCase):
                 self.assertTrue(path.exists(), path)
             self.assertTrue((target / ".agents/skills/delegate/SKILL.md").exists())
             self.assertTrue((target / ".kiro/skills/why").is_symlink())
+            for client in (".claude", ".kiro"):
+                link = target / client / "skills/visual-prototyping"
+                self.assertEqual(link.resolve(), target.resolve() / ".agents/skills/visual-prototyping")
+                self.assertIn("--task 3d", (link / "SKILL.md").read_text())
+                self.assertTrue((link / "fal-balance").is_file())
 
 
 if __name__ == "__main__":

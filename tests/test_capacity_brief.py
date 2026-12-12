@@ -20,10 +20,10 @@ def by_task(candidates, recommended=None, unverified=None):
 class CapacityBriefTest(unittest.TestCase):
     def test_unknown_quota_keeps_manual_delegation_available(self):
         brief = runpy.run_path(str(CLI))["brief_summary"]({
-            "providers": [{"provider": name} for name in ("codex", "claude", "cursor")],
+            "providers": [{"provider": name} for name in ("codex", "claude", "grok")],
             "routing_by_task": by_task([]),
         })
-        for name in ("codex", "claude", "cursor"):
+        for name in ("codex", "claude", "grok"):
             self.assertIn(name + " unknown", brief)
         self.assertIn("routine none automatic", brief)
         self.assertEqual(len(brief.splitlines()), 1)
@@ -40,13 +40,13 @@ class CapacityBriefTest(unittest.TestCase):
         self.assertNotIn("unknown", brief)
 
     def test_every_task_class_gets_its_own_suggestion(self):
-        picks = {"routine": {"provider": "cursor", "model_id": "grok-4.7-medium-fast"},
+        picks = {"routine": {"provider": "grok", "model_id": "grok-4.7"},
                  "review": {"provider": "codex", "model_id": "gpt-6.2-sol"}}
         brief = runpy.run_path(str(CLI))["brief_summary"]({
-            "providers": [{"provider": "codex"}, {"provider": "cursor"}],
+            "providers": [{"provider": "codex"}, {"provider": "grok"}],
             "routing_by_task": by_task([], picks),
         })
-        self.assertIn("routine cursor/grok-4.7-medium-fast", brief)
+        self.assertIn("routine grok/grok-4.7", brief)
         self.assertIn("review codex/gpt-6.2-sol", brief)
         self.assertIn("substantial none automatic", brief)
         self.assertIn("native subagent", brief)
@@ -57,16 +57,20 @@ class CapacityBriefTest(unittest.TestCase):
         report = {"providers": [{"provider": "codex"}], "routing_by_task": by_task([])}
         self.assertNotIn("delegate_task", brief_summary(report))
         inside = brief_summary(report, inside_t3=True)
-        self.assertTrue(inside.endswith("Inside T3 Code, dispatch with delegate_task."))
+        self.assertIn("delegate_task", inside)
+        self.assertIn("native", inside)
+        self.assertIn("cursor", inside)
+        self.assertIn("Grok models only", inside)
+        self.assertNotIn("cursor", brief_summary(report))
         self.assertEqual(len(inside.splitlines()), 1)
 
     def test_unverified_higher_tier_route_leads_its_suggestion(self):
         brief = runpy.run_path(str(CLI))["brief_summary"]({
-            "providers": [{"provider": "claude"}, {"provider": "cursor"}],
-            "routing_by_task": by_task([], {"routine": {"provider": "cursor", "model_id": "grok-4.7-medium-fast"}},
+            "providers": [{"provider": "claude"}, {"provider": "grok"}],
+            "routing_by_task": by_task([], {"routine": {"provider": "grok", "model_id": "grok-4.7"}},
                                        {"routine": {"provider": "claude", "model_id": "opus"}}),
         })
-        self.assertIn("routine claude/opus (quota unverified), else cursor/grok-4.7-medium-fast", brief)
+        self.assertIn("routine claude/opus (unverified), else grok/grok-4.7", brief)
 
     def test_provider_eligible_for_any_class_is_not_a_manual_pick(self):
         window = [{"remaining_percent": 80, "resets_at": "2026-10-26T01:10:00Z"}]

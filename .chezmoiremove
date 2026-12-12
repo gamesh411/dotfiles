@@ -18,3 +18,7 @@ AGENTS.md
 .kiro/skills/writing-great-skills
 .kiro/skills/find-skills
 .kiro/skills/open-brain-migrate
+
+# Retired native Cursor quota adapter and obsolete upstream teaching reference.
+.local/lib/agent_capacity/cursor.py
+.agents/skills/teach/GLOSSARY-FORMAT.md

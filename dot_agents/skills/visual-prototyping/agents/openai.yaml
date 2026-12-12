@@ -1,0 +1,3 @@
+interface:
+  display_name: "Visual Prototyping"
+  short_description: "Images, video and Blender renders for style exploration"

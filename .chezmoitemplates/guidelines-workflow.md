@@ -28,7 +28,8 @@ Watching a PR to green happens when the user asks: T3 Code's pull request tools 
 
 ### Inside T3 Code
 
-T3's own tools take precedence where they overlap: `delegate_task` for workers, its pull request tools for PRs, and its preview tools when the user asks for browser work or names a page.
+Follow T3's current dispatch rules for native workers and `delegate_task`, including capability checks and failure handling.
+Use T3's pull request tools for PRs and its preview tools when the user asks for browser work or names a page.
 `chrome-devtools-axi` stays the tool for your own verification.
 
 ### Large features

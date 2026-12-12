@@ -3,8 +3,7 @@
 
 Claude Code has no settings.json key for MCP servers - user-scope definitions
 live only in ~/.claude.json, alongside mutable state (startup counts, per-project
-history, onboarding flags). So this merges rather than replaces, mirroring
-modify_cli-config.json.py for Cursor.
+history, onboarding flags). Merge only the managed entries.
 
 The .py extension is what picks the interpreter on Windows, which has no shebang
 support; chezmoi strips it from the target name on every platform.

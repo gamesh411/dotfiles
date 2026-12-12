@@ -8,10 +8,8 @@
 # On Windows this runs under Git for Windows bash (see .chezmoi.toml.tmpl),
 # where npm's sh shim and the extensionless CLI shims resolve like on Unix.
 #
-# Cursor Agent has no AXI SessionStart support (lavish-axi setup hooks
-# targets Claude Code and Codex among the clients managed here). Cursor's own
-# sessionStart additional_context is also racey, so discovery is the
-# bundled SKILL.md, symlinked into ~/.cursor/skills from the npm package.
+# Grok Build discovers bundled AXI skills through its ~/.cursor/skills
+# compatibility scan, including on hosts without a native AXI startup hook.
 set -euo pipefail
 
 clis=(gh-axi lavish-axi chrome-devtools-axi)

@@ -57,6 +57,8 @@ class UpdaterTests(unittest.TestCase):
             return result(stdout=str(self.npm_root))
         if argv[-1] == "--help":
             listing = "Commands:\n  update [flags]  Update installation\n"
+            if Path(argv[0]).name == "cursor-agent":
+                listing = "Grok Build TUI\nUsage: grok [OPTIONS]\n" + listing
             # agy prints its help on stderr.
             return result(stderr=listing) if Path(argv[0]).name == "agy" else result(stdout=listing)
         return result()
@@ -141,6 +143,25 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual({tuple(row["argv"]) for row in report["actions"]},
                          {(self.paths[name], "update") for name in updater.NATIVE_TOOLS})
         self.assertFalse(any("--version" in argv for argv, _ in self.calls))
+
+    def test_grok_is_preferred_over_legacy_cursor_agent_link(self):
+        grok = self.binary("grok")
+        self.binary("cursor-agent")
+        report = self.plan()
+        self.assertEqual(report["actions"], [{"id": "native-grok", "tools": ["grok"],
+                                              "argv": [str(grok), "update"]}])
+        self.assertFalse(any(argv[0] == self.paths["cursor-agent"] for argv, _ in self.calls))
+
+    def test_legacy_cursor_agent_link_updates_when_grok_is_absent(self):
+        legacy = self.binary("cursor-agent")
+        report = self.plan()
+        self.assertEqual(report["manual"], [])
+        self.assertEqual(report["actions"][0]["argv"], [str(legacy), "update"])
+
+    def test_standalone_cursor_is_no_longer_an_update_target(self):
+        self.binary("cursor-agent")
+        report = self.plan(runner=lambda argv, timeout: result(stdout="Usage: cursor-agent\n  update  Upgrade\n"))
+        self.assertEqual(report["actions"], [])
 
     def test_unknown_native_capability_is_manual(self):
         self.binary("kiro-cli")

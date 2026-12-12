@@ -1,4 +1,4 @@
-"""The Cursor CLI became Grok Build: no `status` command, bare model ids, and a first-party usage command."""
+"""Grok Build reports one subscription window and a wider catalog than the plan covers."""
 from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
@@ -42,14 +42,15 @@ Available models:
   * grok-4.7 (default)
   - grok-4.6
   - composer-2.5
-  - gpt-6.2-sol
+  - gpt-6.3-astra
+  - claude-opus-5-5
+  - gemini-4-neon
 """
 OLD_HELP = """Usage: cursor-agent [options] [command] [prompt...]
 Commands:
   status         View authentication status
   models         List available models
 """
-OLD_MODELS = "  grok-4.7-high-fast - Grok 4.7 High Fast (default)\n  grok-4.7-low-fast - Grok 4.7 Low Fast\n"
 
 
 def usage(**changes):
@@ -59,14 +60,17 @@ def usage(**changes):
 
 
 class GrokBuildProbeTest(unittest.TestCase):
-    def probe(self, replies, quota_probe=None):
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ, {key: "" for key in CLI["GROK_BUILD_OVERRIDES"]}))
+
+    def probe(self, replies):
         calls = []
 
         def runner(argv, deadline):
             calls.append(argv[1:])
             return replies[tuple(argv[1:])]
 
-        result = CLI["probe_cli"]("cursor", 5, binary="cursor-agent", runner=runner, quota_probe=quota_probe)
+        result = CLI["probe_cli"]("grok", 5, binary="grok", runner=runner)
         return result, calls
 
     def test_signed_in_cli_reports_auth_models_and_plan_usage_without_the_hidden_status_command(self):
@@ -81,15 +85,15 @@ class GrokBuildProbeTest(unittest.TestCase):
         self.assertEqual(result["auth"]["status"], "authenticated")
         self.assertNotIn("someone@example.test", json.dumps(result))
         self.assertEqual([m["id"] for m in result["models"]["entries"]],
-                         ["default", "grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"])
+                         ["grok-4.7", "grok-4.6"])
         self.assertEqual([m["id"] for m in result["models"]["entries"] if m["default"]], ["grok-4.7"])
         self.assertIs(result["models"]["reasoning_effort_flag"], True)
         quota = result["quota"]
         self.assertEqual((quota["status"], quota["source"], quota["usage_account_matches_cli"]),
-                         ("ok", "cursor-agent usage --json", True))
+                         ("ok", "grok usage --json", True))
         (window,) = quota["windows"]
         self.assertEqual((window["scope"], window["status"], window["resets_at"]),
-                         ("all_models", "known", "2026-12-13T11:05:32Z"))
+                         ("grok_models", "known", "2026-12-13T11:05:32Z"))
         self.assertAlmostEqual(window["used_percent"] + window["remaining_percent"], 100)
         self.assertAlmostEqual(window["remaining_percent"], 61.5)
         # 13 November to 13 December.
@@ -126,7 +130,7 @@ class GrokBuildProbeTest(unittest.TestCase):
                 self.assertEqual(result["quota"]["status"], "unknown")
                 self.assertEqual(result["quota"].get("windows", []), [])
                 self.assertEqual((result["quota"]["source"], result["quota"]["reason"]),
-                                 ("cursor-agent usage --json", code))
+                                 ("grok usage --json", code))
                 self.assertNotIn("example.test", json.dumps(result))
                 self.assertEqual(result["status"], "partial")
 
@@ -163,60 +167,66 @@ class GrokBuildProbeTest(unittest.TestCase):
             "Available models:\n\n  * grok-4.7 (default)\n  - grok-4.6\n\nNotes:\n  - grok-9.9 (retired)\n")
         self.assertEqual([row["id"] for row in listed], ["grok-4.7", "grok-4.6"])
 
-    def test_older_cli_keeps_its_status_command_and_the_endpoint_probe(self):
-        asked = []
+    def test_cursor_status_alone_never_selects_a_legacy_quota_source(self):
+        result, calls = self.probe({("--help",): (0, OLD_HELP), ("models",): (0, MODELS)})
+        self.assertEqual(result["quota"]["status"], "unknown")
+        self.assertNotIn(["status", "--format", "json"], calls)
 
-        def quota_probe(provider, timeout, auth_snapshot):
-            asked.append(auth_snapshot)
-            return {"status": "ok", "source": "endpoint", "windows": []}
-
-        result, calls = self.probe({
-            ("--help",): (0, OLD_HELP),
-            ("status", "--format", "json"): (0, json.dumps({"isAuthenticated": True})),
-            ("models",): (0, OLD_MODELS),
-        }, quota_probe=quota_probe)
-        self.assertEqual(result["auth"]["source"], "cursor-agent status --format json")
-        self.assertEqual([m["id"] for m in result["models"]["entries"]], ["grok-4.7-high-fast", "grok-4.7-low-fast"])
-        self.assertEqual(asked, [{"isAuthenticated": True}])
-        self.assertEqual(result["quota"]["source"], "endpoint")
-        self.assertNotIn(["usage", "--json"], calls)
+    def test_weekly_plan_with_paid_overages_has_only_included_grok_capacity(self):
+        result, _ = self.probe({
+            ("--help",): (0, HELP + "  status  Legacy status\n"),
+            ("about", "--json"): (0, json.dumps({"userEmail": "someone@example.test"})),
+            ("models",): (0, MODELS),
+            ("usage", "--json"): (0, usage(period="weekly", usedPercent=0.97, payAsYouGo={"mode": "unlimited"})),
+        })
+        window, = result["quota"]["windows"]
+        self.assertAlmostEqual(window["remaining_percent"], 99.03)
+        self.assertEqual(window["window_minutes"], 10080)
+        self.assertEqual(result["provider"], "grok")
+        self.assertEqual([m["id"] for m in result["models"]["entries"]], ["grok-4.7", "grok-4.6"])
 
 
 class GrokBuildRoutingTest(unittest.TestCase):
     def recommend(self, catalog, task="tiny", effort_flag=True):
         now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
-        window = {"scope": "all_models", "name": "plan", "status": "known", "used_percent": 38.5,
+        window = {"scope": "grok_models", "name": "plan", "status": "known", "used_percent": 38.5,
                   "remaining_percent": 61.5, "resets_at": (now + timedelta(days=8)).isoformat(),
                   "window_minutes": 30 * 24 * 60}
-        cursor = {"provider": "cursor", "status": "ok", "checked_at": now.isoformat(),
+        grok = {"provider": "grok", "status": "ok", "checked_at": now.isoformat(),
                   "auth": {"status": "authenticated"},
                   "models": {"status": "ok", "reasoning_effort_flag": effort_flag,
                              "entries": [{"id": name, "model": name} for name in catalog]},
                   "quota": {"status": "ok", "observed_at": now.isoformat(), "usage_account_matches_cli": True,
                             "windows": [window]}}
         with mock.patch.object(routing, "_now", return_value=now):
-            return routing.recommendations({"providers": [cursor]}, task)
+            return routing.recommendations({"providers": [grok]}, task)
 
-    def test_newest_bare_grok_model_is_the_cursor_route_at_high_effort(self):
+    def test_newest_bare_grok_model_is_the_grok_route_at_high_effort(self):
         result = self.recommend(["default", "grok-4.7", "grok-4.6", "grok-4.5", "composer-2.5", "gpt-6.2-sol"])
         chosen = result["recommended"]
         self.assertEqual((chosen["provider"], chosen["model_id"], chosen["reasoning_effort"]),
-                         ("cursor", "grok-4.7", "high"))
+                         ("grok", "grok-4.7", "high"))
         older = {c["model_id"]: c["reasons"] for c in result["candidates"] if c["model_id"] in ("grok-4.6", "grok-4.5")}
         self.assertEqual(set(older), {"grok-4.6", "grok-4.5"})
         for reasons in older.values():
-            self.assertIn("cursor_model_not_latest_high_fast", reasons)
+            self.assertIn("grok_model_not_latest", reasons)
         self.assertNotIn("gpt-6.2-sol", [c["model_id"] for c in result["candidates"]])
 
-    def test_without_an_effort_flag_a_bare_id_does_not_displace_the_encoded_route(self):
-        result = self.recommend(["grok-4.7-high-fast", "grok-4.8"], effort_flag=False)
-        self.assertEqual(result["recommended"]["model_id"], "grok-4.7-high-fast")
-        bare = next(c for c in result["candidates"] if c["model_id"] == "grok-4.8")
-        self.assertIn("encoded_reasoning_effort_unverified", bare["reasons"])
+    def test_no_other_model_can_be_suggested_even_manually(self):
+        for task in routing.TASKS:
+            result = self.recommend(["default", "auto", "router", "claude-opus-5-5", "gpt-6.3-astra",
+                                     "gemini-4-neon", "grok-4.7-high-fast", "grok-4.7-pro"], task)
+            self.assertEqual(result["candidates"], [])
+            self.assertIsNone(result["preferred_unverified"])
+
+    def test_missing_effort_flag_blocks_routing(self):
+        result = self.recommend(["grok-4.7"], effort_flag=False)
+        self.assertIsNone(result["recommended"])
+        self.assertIsNone(result["preferred_unverified"])
 
     def test_plan_wide_usage_counts_against_the_grok_route(self):
         chosen = self.recommend(["grok-4.7"])["recommended"]
-        self.assertEqual([w["scope"] for w in chosen["windows"]], ["all_models"])
+        self.assertEqual([w["scope"] for w in chosen["windows"]], ["grok_models"])
         self.assertEqual(chosen["remaining_percent"], 61.5)
 
 

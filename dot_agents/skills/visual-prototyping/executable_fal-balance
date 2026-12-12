@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Print the fal credit balance, so a paid batch can be sized and its cost measured."""
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+
+def read_key() -> str:
+    key = os.environ.get("FAL_KEY", "").strip()
+    if key:
+        return key
+    if sys.platform != "darwin" or not Path("/usr/bin/security").is_file():
+        sys.exit("fal-balance: no key. Set FAL_KEY on this machine.")
+    # genmedia keeps its copy encrypted, so the Keychain holds the readable one on macOS.
+    found = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s", "fal-api-key", "-w"],
+        capture_output=True,
+        text=True,
+    )
+    if found.returncode == 0 and found.stdout.strip():
+        return found.stdout.strip()
+    sys.exit("fal-balance: no key. Set FAL_KEY, or store one in the Keychain under the service name fal-api-key.")
+
+
+def main() -> None:
+    request = urllib.request.Request("https://api.fal.ai/v1/account/billing?expand=credits")
+    request.add_unredirected_header("Authorization", "Key " + read_key())
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            credits = json.load(response)["credits"]
+            balance = float(credits["current_balance"])
+            currency = credits["currency"]
+            if not math.isfinite(balance) or not isinstance(currency, str) or not currency.isalpha():
+                raise ValueError
+    except urllib.error.HTTPError as error:
+        error.close()
+        hint = " The key needs the billing:usage:read permission." if error.code == 403 else ""
+        sys.exit(f"fal-balance: HTTP {error.code} from fal.{hint}")
+    except OSError as error:
+        sys.exit(f"fal-balance: billing request failed ({type(error).__name__}).")
+    except (ValueError, KeyError, TypeError, OverflowError):
+        sys.exit("fal-balance: invalid billing response.")
+    print(f"{balance:.2f} {currency}")
+
+
+if __name__ == "__main__":
+    main()

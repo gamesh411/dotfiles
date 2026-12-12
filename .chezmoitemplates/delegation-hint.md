@@ -2,11 +2,14 @@
 ## Delegation
 
 Delegate whenever a workload is a natural fit: independent parts, repetitive work, or an independent review.
-The user authorizes native subagents and installed Codex, Cursor, Claude, and Antigravity workers.
+The user authorizes native subagents and installed Codex, Grok Build, Claude, and Antigravity workers.
 Keep design, judgment, and final acceptance with the lead.
-Route for quality first; among routes of comparable quality, use the subscription with the most allowance left unused before its reset.
-A native subagent is one of those routes: before any spawn or CLI dispatch, check the session's capacity line or `agent-capacity`, and name the model.
-Read the delegate skill or `~/.agents/DELEGATION.md`; check live capabilities and capacity rather than CLI version numbers.
-Unknown quota is uncertainty, not a ban on delegation; use a bounded authorized worker when appropriate.
+Before dispatch, read the delegate skill or `~/.agents/DELEGATION.md` and check the session capacity line or `agent-capacity`.
+Name the model even for native subagents and check live capabilities.
+Choose quality first, then spare allowance relative to reset, then estimated cost for close calls.
+Codex GPT-6.3 Astra fits every class, including clear writing alongside Neon, and leads 3D.
+Grok Build covers Grok models only, even when T3 Code lists other models under `cursor`.
+In T3 Code follow the host's native and `delegate_task` rules.
+Unknown quota allows bounded work on an authorized subscription when appropriate.
 If `AGENT_DELEGATION_DEPTH=1` or the assignment starts with `DELEGATED_WORKER`, complete only that assignment yourself.
 <!-- shared-delegation:end -->

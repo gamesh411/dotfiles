@@ -28,14 +28,45 @@ class CapacityBriefTest(unittest.TestCase):
         self.assertIn("routine none automatic", brief)
         self.assertEqual(len(brief.splitlines()), 1)
 
+    def test_all_subscription_windows_survive_even_without_a_model_catalog(self):
+        def window(scope, minutes, left, reset):
+            return {"scope": scope, "window_minutes": minutes, "remaining_percent": left,
+                    "resets_at": "2026-12-" + reset + ":00Z" if reset else None,
+                    "reset_inferred": not reset, "status": "known"}
+
+        rows = [
+            {"provider": "codex", "quota": {"available_reset_credits": 1, "buckets": [
+                {"limit_id": "codex", "primary": {"remaining_percent": 18, "window_minutes": 300,
+                                                   "resets_at_utc": "2026-12-13T00:03:00Z"},
+                 "secondary": {"remaining_percent": 84, "window_minutes": 10080,
+                               "resets_at_utc": "2026-12-19T06:44:00Z"}}]}},
+            {"provider": "claude", "quota": {"windows": [window("all_models", 300, 85, "13T00:50"),
+                                                          window("all_models", 10080, 97, "13T10:00")]}},
+            {"provider": "grok", "quota": {"windows": [window("grok_models", 10080, 99, "16T17:30")]}},
+            {"provider": "antigravity", "quota": {"windows": [
+                window("antigravity_gemini", 10080, 58, "16T15:50"),
+                window("antigravity_gemini", 300, 96, "13T03:22"),
+                window("antigravity_third_party", 300, 100, None),
+                window("antigravity_third_party", 10080, 12, "18T17:08")]}}]
+        brief = runpy.run_path(str(CLI))["brief_summary"]({"providers": rows, "routing_by_task": by_task([])})
+        for expected in ("codex 5h 18% until 2026-12-13 00:03Z, weekly 84% until 2026-12-19 06:44Z",
+                         "reset credits 1", "claude 5h 85% until 2026-12-13 00:50Z, weekly 97%",
+                         "grok weekly 99% until 2026-12-16 17:30Z",
+                         "antigravity Gemini 5h 96% until 2026-12-13 03:22Z, weekly 58%",
+                         "antigravity Claude/GPT 5h 100% (unstarted), weekly 12% until 2026-12-18 17:08Z"):
+            self.assertIn(expected, brief)
+        self.assertIn("routine none automatic", brief)
+        self.assertEqual(len(brief.splitlines()), 1)
+
     def test_known_exhausted_quota_is_not_reported_as_unknown(self):
         candidate = {"provider": "codex", "remaining_percent": 0, "eligible": False,
                      "windows": [{"remaining_percent": 0, "resets_at": "2026-10-26T01:10:00Z"}]}
         brief = runpy.run_path(str(CLI))["brief_summary"]({
-            "providers": [{"provider": "codex"}],
+            "providers": [{"provider": "codex", "quota": {"windows": [
+                {"scope": "all_models", "window_minutes": 300, **candidate["windows"][0]}]}}],
             "routing_by_task": by_task([candidate]),
         })
-        self.assertIn("codex 0% left until 2026-10-26 01:10Z (manual pick)", brief)
+        self.assertIn("codex 5h 0% until 2026-10-26 01:10Z (no automatic route)", brief)
         self.assertIn("tiny none automatic", brief)
         self.assertNotIn("unknown", brief)
 
@@ -70,16 +101,22 @@ class CapacityBriefTest(unittest.TestCase):
             "routing_by_task": by_task([], {"routine": {"provider": "grok", "model_id": "grok-4.7"}},
                                        {"routine": {"provider": "claude", "model_id": "opus"}}),
         })
+        self.assertIn("claude unknown (unverified routes only)", brief)
         self.assertIn("routine claude/opus (unverified), else grok/grok-4.7", brief)
 
-    def test_provider_eligible_for_any_class_is_not_a_manual_pick(self):
+    def test_provider_eligible_for_any_class_has_an_automatic_route(self):
         window = [{"remaining_percent": 80, "resets_at": "2026-10-26T01:10:00Z"}]
         def astra(eligible):
             return {"provider": "codex", "remaining_percent": 80, "eligible": eligible, "windows": window}
         routes = by_task([astra(False)])
         routes["aesthetic"]["candidates"] = [astra(True)]
         brief = runpy.run_path(str(CLI))["brief_summary"]({"providers": [{"provider": "codex"}], "routing_by_task": routes})
-        self.assertNotIn("manual pick", brief)
+        self.assertNotIn("no automatic route", brief)
+
+    def test_nonstandard_duration_and_stale_unstarted_status_are_visible(self):
+        window = {"window_minutes": 120, "remaining_percent": 100, "reset_inferred": True,
+                  "status": "stale", "name": "primary"}
+        self.assertEqual(runpy.run_path(str(CLI))["brief_window"](window), "120m 100% (unstarted) (stale)")
 
     def test_worker_hooks_exit_silently_before_starting_probes(self):
         for guard in ("AGENT_DELEGATION_DEPTH", "AGENT_CAPACITY_BRIEF"):

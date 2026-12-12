@@ -14,8 +14,8 @@ Reach for an existing helper before writing a new one.
 
 ### Scope discipline
 
-Change what the task requires and nothing else.
-When you spot an unrelated problem, note it rather than silently folding it into the current change, unless it is lint, a failing test, or test flakiness, which the shared guidelines say to fix on sight.
+Keep changes focused on the task and the shared quality rules for local UI defects, lint, failures and flaky tests.
+Report unrelated problems separately.
 Do not add abstraction, configuration, or generality for a requirement nobody has stated yet.
 
 ### Handle the unhappy path

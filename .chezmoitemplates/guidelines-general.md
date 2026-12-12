@@ -3,7 +3,7 @@ These apply to every agent session.
 ### Punctuation
 
 Never use the em dash character (U+2014).
-Use a plain hyphen-minus "-" instead.
+Prefer a period or comma, or use a plain hyphen-minus "-" when a dash is needed.
 
 ### Commit messages
 
@@ -41,8 +41,8 @@ This makes sure you find the real problem so your fix will actually solve it.
 
 ### UI/UX quality
 
-When end-to-end testing a product, be picky about the UI you see and be obsessed with pixel perfection.
-If something clearly looks off, even if it is not directly related to what you are doing, try to get it fixed along the way.
+Inspect the rendered product closely for alignment, readability, responsiveness and interaction defects.
+Fix clear, local visual defects on the surface under test and report broader redesign opportunities separately.
 
 ### Engineering excellence
 

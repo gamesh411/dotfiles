@@ -1,6 +1,6 @@
 # Source playbooks
 
-The why skill spawns one investigator per available evidence category, each reading a single source-specific playbook below. The playbooks are concrete examples for common MCPs; adapt them for a different MCP in the same category.
+Choose the playbook for the evidence you need and adapt its examples to the available tools.
 
 | Category | Playbook | Example MCP it documents |
 |---|---|---|

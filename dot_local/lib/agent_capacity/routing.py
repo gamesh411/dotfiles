@@ -195,8 +195,9 @@ def _entries(provider):
 
 
 # Best tier first. Grok shares the tiny tier so the weekly plan can absorb
-# mechanical work. Astra 6.3 shares Neon's writing tier and leads 3D alone.
+# mechanical work. Visual tiers depend on the artifact being judged.
 ASTRA = ("codex", "astra")
+LEGACY_ASTRA = ("codex", "legacy_astra")
 SOL = ("codex", "sol")
 TERRA = ("codex", "terra")
 LUNA = ("codex", "luna")
@@ -213,8 +214,10 @@ TIERS = {
     "review": [[ASTRA, SOL, NEON], OPUS, SONNET],
     "research": [[ASTRA, SOL, NEON], [TERRA], [GROK, HAIKU]],
     "computer_use": [[ASTRA, SOL], [TERRA]],
-    "aesthetic": [[ASTRA, FABLE], [("codex", "legacy_astra")]],
-    "3d": [[ASTRA], [FABLE], [("codex", "legacy_astra")]],
+    "aesthetic": [[ASTRA, *OPUS, FABLE], [NEON], [LEGACY_ASTRA]],
+    "reference": [[*OPUS, NEON], [ASTRA, FABLE]],
+    "webgl": [[ASTRA, FABLE], [NEON, *OPUS], [LEGACY_ASTRA]],
+    "3d": [[ASTRA, *OPUS], [FABLE], [LEGACY_ASTRA]],
     "writing": [[ASTRA, NEON], [*OPUS, FABLE], SONNET],
     "performance": [[ASTRA, NEON], [*OPUS, FABLE], [SOL], SONNET],
 }

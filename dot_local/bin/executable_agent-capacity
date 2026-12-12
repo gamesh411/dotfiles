@@ -797,7 +797,7 @@ def human_summary(report):
         for window in result["quota"].get("windows", []):
             lines.append("  {}: remaining {}%; reset {}; {}".format(
                 window.get("name") or window.get("scope"), window.get("remaining_percent"),
-                window.get("resets_at"), window.get("status")))
+                ("unstarted" if window.get("reset_inferred") else window.get("resets_at")), window.get("status")))
         if result["quota"].get("reason"):
             lines.append("  Quota note: " + result["quota"]["reason"])
         models = result["models"]
@@ -813,49 +813,69 @@ def human_summary(report):
     return "\n".join(lines)
 
 
-# Listed in display order.
-POOL_LABELS = {("antigravity_gemini",): "Gemini", ("antigravity_third_party",): "Claude"}
+POOL_LABELS = {"antigravity_gemini": "Gemini", "antigravity_third_party": "Claude/GPT",
+               "all_models": "", "grok_models": ""}
+
+
+def brief_window(window):
+    minutes = window.get("window_minutes")
+    label = {300: "5h", 10080: "weekly"}.get(minutes)
+    if not label:
+        label = f"{minutes:g}m" if minutes else window.get("name") or "limit"
+    remaining = window.get("remaining_percent")
+    if remaining is None:
+        return label + " unknown"
+    value = f"{label} {remaining:.0f}%"
+    reset = window.get("resets_at_utc") or window.get("resets_at")
+    if window.get("reset_inferred"):
+        value += " (unstarted)"
+    elif reset:
+        value += " until " + reset[:16].replace("T", " ") + "Z"
+    else:
+        value += " (reset unknown)"
+    status = window.get("status", "known")
+    return value if status == "known" else value + " (" + status + ")"
+
+
+def route_pool(candidate):
+    if candidate["provider"] == "antigravity":
+        return "antigravity", POOL_LABELS.get(next(iter(candidate["scopes"]), ""))
+    return candidate["provider"], ""
+
+
+def brief_quota(result, automatic, unverified):
+    # A missing model catalog must not hide a measured quota or its shorter window.
+    provider, quota = result["provider"], result.get("quota", {})
+    pools: dict = {}
+    for bucket in quota.get("buckets", []):
+        scope = bucket.get("normal_model_slug") or bucket.get("limit_id") or "unknown"
+        for key in ("primary", "secondary", "individual_limit"):
+            if bucket.get(key):
+                pools.setdefault("" if scope == "codex" else scope, []).append(dict(bucket[key], name=key))
+    for window in quota.get("windows", []):
+        scope = window.get("model_id") or window.get("scope") or "unknown"
+        pools.setdefault(POOL_LABELS.get(scope, scope), []).append(window)
+    parts = []
+    for label, windows in (pools or {"": []}).items():
+        name = provider + (" " + label if label else "")
+        windows.sort(key=lambda w: w.get("window_minutes") or math.inf)
+        summary = name + " " + (", ".join(map(brief_window, windows)) or "unknown")
+        if not label and quota.get("available_reset_credits") is not None:
+            summary += ", reset credits " + str(quota["available_reset_credits"])
+        key = (provider, label if provider == "antigravity" else "")
+        if key not in automatic:
+            summary += " (unverified routes only)" if key in unverified else " (no automatic route)"
+        parts.append(summary)
+    return "; ".join(parts)
 
 
 def brief_summary(report, inside_t3=False):
-    """One line for a SessionStart hook: live headroom per provider plus a suggested worker per task class.
-
-    Leads skipped delegation because nothing in the session showed spare capacity,
-    and spawned native subagents without ever consulting routing; this line puts
-    every class's route in context without the agent having to ask first.
-    """
+    """Show every subscription window independently of which models qualified."""
     routes = report["routing_by_task"]
-    parts = []
-    for result in report["providers"]:
-        provider = result["provider"]
-        measured = [c for c in routes["routine"]["candidates"]
-                    if c["provider"] == provider and c["remaining_percent"] is not None]
-        if not measured:
-            parts.append(provider + " unknown")
-            continue
-        # A provider with separately limited model groups shows each, or one full pool would hide a drained one.
-        pools: dict = {label: [] for label in POOL_LABELS.values()}
-        for candidate in measured:
-            pools.setdefault(POOL_LABELS.get(tuple(candidate.get("scopes", ()))), []).append(candidate)
-        pools = {label: members for label, members in pools.items() if members}
-        if None in pools:
-            pools = {None: measured}
-        for label, members in pools.items():
-            eligible = [c for c in members if c["eligible"]]
-            best = max(eligible or members, key=lambda c: c["remaining_percent"])
-            known = [w for w in best["windows"] if w["remaining_percent"] is not None]
-            binding = min(known, key=lambda w: w["remaining_percent"]) if known else None
-            if binding and binding.get("reset_inferred"):
-                reset = ", window not started"
-            elif binding and binding.get("resets_at"):
-                reset = " until " + binding["resets_at"][:16].replace("T", " ") + "Z"
-            else:
-                reset = ""
-            # Eligibility is per task class: a provider suggested for any class is not a manual pick.
-            automatic = any(c["eligible"] for r in routes.values() for c in r["candidates"] if c["provider"] == provider)
-            manual = "" if automatic else " (manual pick)"
-            name = provider + (" " + label if label else "")
-            parts.append("{} {:.0f}% left{}{}".format(name, best["remaining_percent"], reset, manual))
+    automatic = {route_pool(c) for r in routes.values() for c in r["candidates"] if c["eligible"]}
+    manual = {route_pool(r["preferred_unverified"]) for r in routes.values() if r.get("preferred_unverified")}
+    parts = [brief_quota(result, automatic, manual) for result in report["providers"]]
+
     def route(candidate):
         return candidate["provider"] + "/" + candidate["model_id"]
     suggestions = []
@@ -865,7 +885,8 @@ def brief_summary(report, inside_t3=False):
         if unverified:
             pick = route(unverified) + " (unverified), else " + pick
         suggestions.append(task + " " + pick)
-    return ("Delegation capacity (read-only, no inference): " + "; ".join(parts)
+    checked = " at " + report["checked_at"] if report.get("checked_at") else ""
+    return ("Delegation capacity remaining" + checked + " (read-only, no inference): " + "; ".join(parts)
             + ". Suggested workers: " + "; ".join(suggestions)
             + ". Rank native subagents and other workers by quality, then spare quota before reset,"
             + " then estimated cost. Check unverified picks before dispatch. Grok Build covers Grok models only."

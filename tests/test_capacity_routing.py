@@ -47,7 +47,8 @@ class TaskPreferenceTest(unittest.TestCase):
         expected = {"tiny": ("codex", "luna"), "routine": ("claude", "opus"),
                     "substantial": ("claude", "opus"), "review": ("codex", "sol"),
                     "research": ("codex", "sol"), "computer_use": ("codex", "sol"),
-                    "aesthetic": ("claude", "fable"), "3d": ("claude", "fable"),
+                    "aesthetic": ("claude", "opus"), "3d": ("claude", "opus"),
+                    "reference": ("claude", "opus"), "webgl": ("claude", "fable"),
                     # Neon leads these; without Antigravity the next tier's Claude takes them.
                     "writing": ("claude", "opus"), "performance": ("claude", "opus")}
         self.assertEqual(set(expected), set(routing.TASKS))
@@ -99,14 +100,25 @@ class TaskPreferenceTest(unittest.TestCase):
                 self.assertEqual(flat, routing.ORDERS[task])
                 self.assertEqual(len(flat), len(set(flat)))
 
-    def test_astra_63_is_a_top_tier_option_for_every_task(self):
+    def test_astra_63_can_handle_every_task(self):
         for task in routing.TASKS:
             with self.subTest(task=task), patch.object(routing, "_now", return_value=NOW):
                 rows = [provider("codex", ["gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra"])]
                 chosen = routing.recommendations({"providers": rows}, task)["recommended"]
                 self.assertEqual(chosen["model_id"], "gpt-6.3-astra")
-                self.assertEqual(chosen["quality_tier"], 0)
+                self.assertEqual(chosen["quality_tier"], 1 if task == "reference" else 0)
                 self.assertEqual(chosen["service_tier"], "default")
+
+    def test_visual_routes_choose_quality_then_spare_capacity(self):
+        day = timedelta(days=1)
+        rows = [paced("codex", ["gpt-6.3-astra"], 40, day, 7 * day),
+                paced("claude", ["claude-opus-5-5", "claude-fable-5-2"], 80, day, 7 * day),
+                paced("antigravity", ["gemini-4-neon"], 95, day, 7 * day)]
+        rows[-1]["quota"]["windows"][0]["scope"] = "antigravity_gemini"
+        for task, family in {"aesthetic": "opus", "reference": "neon", "webgl": "fable", "3d": "opus"}.items():
+            with self.subTest(task=task), patch.object(routing, "_now", return_value=NOW):
+                pick = routing.recommendations({"providers": rows}, task)["recommended"]
+                self.assertEqual(pick["family"], family)
 
     def test_3d_prefers_astra_over_a_less_suitable_idle_pool(self):
         rows = [provider("codex", ["gpt-6.3-astra"], used=75), provider("claude", ["claude-fable-5-2"])]

@@ -231,7 +231,15 @@ class BriefTest(unittest.TestCase):
         report: dict = {"providers": [row]}
         with patch.object(routing, "_now", return_value=NOW):
             report["routing_by_task"] = {task: routing.recommendations(report, task) for task in routing.TASKS}
-        self.assertIn("antigravity Gemini 93% left", CLI["brief_summary"](report))
+        self.assertIn("antigravity Gemini weekly 93%", CLI["brief_summary"](report))
+
+    def test_full_gemini_pool_does_not_hide_third_party_reserve(self):
+        report: dict = {"providers": [antigravity(third_party=12)]}
+        with patch.object(routing, "_now", return_value=NOW):
+            report["routing_by_task"] = {task: routing.recommendations(report, task) for task in routing.TASKS}
+        gemini, third_party = CLI["brief_summary"](report).split(". Suggested workers")[0].split("; ")
+        self.assertNotIn("no automatic route", gemini)
+        self.assertIn("no automatic route", third_party)
 
     def test_each_pool_is_shown_and_an_unstarted_window_has_no_reset_date(self):
         row = antigravity()
@@ -240,7 +248,7 @@ class BriefTest(unittest.TestCase):
         with patch.object(routing, "_now", return_value=NOW):
             report["routing_by_task"] = {task: routing.recommendations(report, task) for task in routing.TASKS}
         brief = CLI["brief_summary"](report)
-        self.assertIn("antigravity Gemini 93% left until 2026-12-15 22:00Z; antigravity Claude 100% left, window not started.", brief)
+        self.assertIn("antigravity Gemini weekly 93% until 2026-12-15 22:00Z; antigravity Claude/GPT weekly 100% (unstarted).", brief)
         self.assertIn("writing antigravity/gemini-4-neon", brief)
         self.assertEqual(len(brief.splitlines()), 1)
 

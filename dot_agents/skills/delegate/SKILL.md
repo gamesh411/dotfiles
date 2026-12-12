@@ -16,18 +16,24 @@ Keep ambiguous decisions with the lead.
 
 ## Choose a route
 
-Read the session capacity line and [delegation policy](../../DELEGATION.md).
+Read the [delegation policy](../../DELEGATION.md).
+Use fresh T3 quota context for the target account and machine when supplied.
+Otherwise check the session capacity line or `agent-capacity --brief`.
+Check each session and weekly limit with its reset, separating Antigravity Gemini from Claude/GPT.
+Refresh missing, conflicting or stale data and respect known limits even if another source omits them.
 For the full ranking run `~/.local/bin/agent-capacity --json --task <class>`.
 Reuse a fresh result for up to ten minutes per batch and refresh after substantial use or a limit error.
 
-- Choose `tiny`, `routine`, `substantial`, `review`, `research`, `computer_use`, `aesthetic`, `3d`, `writing` or `performance`.
+- Choose `tiny`, `routine`, `substantial`, `review`, `research`, `computer_use`, `aesthetic`, `reference`, `webgl`, `3d`, `writing` or `performance`.
 - Start with `routing.recommended` and check any higher-ranked `preferred_unverified` against live capabilities and limits.
   With no verified pick, consider a bounded authorized route with unknown quota and disclose the uncertainty.
   Never bypass a known limit, a billing override or a task restriction.
 - Quality comes first, then spare allowance relative to reset, then estimated cost for equally paced pools.
   Native workers spend the host subscription too.
-  Use the suggested effort and Standard service.
-- Codex GPT-6.3 Astra fits every class, shares the top writing tier with Gemini Neon for clear explanations, and leads `3d` for modeling, cameras, lighting and rendering.
+  Use Standard service and the suggested effort.
+  Consider high effort for demanding visual tasks when supported and capacity allows.
+- Codex GPT-6.3 Astra fits every class and shares the top writing tier with Gemini Neon for clear explanations.
+  For visuals distinguish original UI (`aesthetic`), screenshot matching (`reference`), Three.js and shaders (`webgl`) and authored assets (`3d`).
   Prefer inexpensive workers for simple extraction.
 - Grok Build covers **Grok models only**.
   Choose the newest versioned Grok ID at high effort.

@@ -29,7 +29,9 @@ AGENT_DELEGATION_DEPTH=1 codex exec \
   - < work/worker-brief.txt
 ```
 
-For a 3D worker use the live Astra ID (currently `gpt-6.3-astra`) and medium effort.
+Choose `--task webgl` for interactive Three.js work and `--task 3d` for authored assets.
+When Codex wins, use the live Astra ID (currently `gpt-6.3-astra`).
+Use medium effort by default and high for demanding visual work when supported and capacity allows.
 Add `--skip-git-repo-check` only for an intentional task outside a repository.
 For authorized edits, use `--sandbox workspace-write` from the assigned worktree; inspect inherited hooks before dispatch.
 If noninteractive approval is required, let the worker report the blocked action for the parent to handle.

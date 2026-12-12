@@ -5,6 +5,9 @@ description: "Watch an open PR when the user asks: fix failing CI, handle straig
 
 # Babysit a PR
 
+Inside T3 Code follow the host's PR tools and `watch_pull_request` instructions.
+The watchers, polling and scheduling recipes below apply only outside T3.
+
 Use when the user explicitly asks to keep an open PR green or shepherd it to merge readiness. Opening a PR alone does not start monitoring. A subagent that opens a PR returns its status to the parent unless monitoring was assigned.
 
 ## Tools and scope

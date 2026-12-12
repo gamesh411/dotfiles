@@ -7,9 +7,16 @@ A direct tool call usually suffices for one lookup.
 
 ## Choose the worker
 
-Check the session capacity line or run `~/.local/bin/agent-capacity --json --task routine` with the appropriate class below.
+Use fresh quota context supplied by T3 Code for the same environment and subscription when available.
+Check each session and weekly window, remaining share and reset, keeping Antigravity Gemini and Claude/GPT separate.
+Use the session capacity line or run `~/.local/bin/agent-capacity --json --task routine` with the appropriate class below.
+The helper probes local providers without inference and shows all reported windows in `--brief`, even when the model catalog is missing.
+Reset times are UTC and an unstarted window has no announced reset.
+Treat reset credits as informational only.
 Reuse a fresh result for up to ten minutes per batch.
-Refresh after substantial use or a limit error.
+Refresh after substantial use, a reset or a limit error.
+For missing or conflicting data, probe that provider and compare observation times, account, environment and pool.
+Keep any unresolved restriction and never apply a local probe to a different machine's account.
 To inspect one subscription add `--provider codex`, `claude`, `grok` or `antigravity`.
 The helper never starts a worker.
 
@@ -33,13 +40,18 @@ Opus and Sonnet each have two routes, native Claude and Antigravity's separate t
 | `review` | Review and QA | Astra, Sol, Neon → Opus → Sonnet |
 | `research` | Sources, facts and comparisons | Astra, Sol, Neon → Terra → Grok, Haiku |
 | `computer_use` | Desktop or browser operation, Codex only | Astra, Sol → Terra |
-| `aesthetic` | Visual execution and polish from an approved direction | Astra, Fable → older Astra |
-| `3d` | Geometry, materials, lighting, cameras, rendering, Blender or WebGL | Astra → Fable → older Astra |
+| `aesthetic` | Original UI, marketing sites, visual polish | Astra, Opus, Fable → Neon → older Astra |
+| `reference` | Screenshot-to-code and matching a supplied design | Opus, Neon → Astra, Fable |
+| `webgl` | Three.js scenes, browser 3D, shaders and interaction | Astra, Fable → Neon, Opus → older Astra |
+| `3d` | Geometry, authored assets, rigging, Blender and offline renders | Astra, Opus → Fable → older Astra |
 | `writing` | Clear explanations and prose from the lead's facts and outline | Astra, Neon → Opus, Fable → Sonnet |
 | `performance` | Optimization against a reproducible baseline | Astra, Neon → Opus, Fable → Sol → Sonnet |
 
 Astra and Neon are both strong at making complex work understandable.
-For 3D, check the render from the intended camera and verify the underlying geometry.
+Use [visual-prototyping](skills/visual-prototyping/SKILL.md) for visual work.
+Check the live version and tool access for each family, especially image input and generation.
+These tiers reflect user experience and task-specific evidence from [web design](https://arena.ai/leaderboard/code/webdev/frontend), [reference matching](https://intelligence.ai/leaderboard/code/image-to-webapp) and [interactive 3D](https://artificialanalysis.ai/methodology/aa-3d).
+Treat them as preferences and re-evaluate against accepted work as model versions change.
 For performance, remeasure the worker's before and after results.
 For writing and visual work, the lead owns the message and direction.
 
@@ -48,7 +60,7 @@ The current plan excludes Claude Opus and OpenAI models even when the catalog ad
 Use only the newest bare numeric Grok ID such as `grok-4.7` at high reasoning effort.
 Never use Auto, Composer, Gemini or other third-party models on this subscription, even as a fallback.
 Use Codex for OpenAI models and Antigravity for Neon.
-Keep the Gemini and Claude pools in Antigravity separate.
+Keep the Gemini and Claude/GPT pools in Antigravity separate.
 
 ## Capacity and estimated cost
 
@@ -104,6 +116,8 @@ These examples describe the current installation.
 
 Match the measured account and environment.
 Use the suggested effort, usually low for tiny work and medium otherwise.
+For demanding visual composition, geometry or shader work, raise effort to high when supported and justified by headroom.
+Keep standard speed.
 Never omit the model to inherit a more expensive lead by accident.
 Report unavailable targets and follow the host's failure instructions.
 Do not switch providers or fall back to a shell worker behind T3's back.

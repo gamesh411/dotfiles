@@ -88,6 +88,7 @@ class DelegationTemplatesTest(unittest.TestCase):
             "Search **before** you form a plan on an unfamiliar project, not after you get stuck.",
             "Read the surrounding code before editing it.",
             "One task, one thread: this loop covers most work.",
+            "Use Three.js first for interactive 3D on the web.",
         ):
             for client, text in (("claude", claude), ("antigravity", antigravity), ("codex", codex),
                                  ("cursor", cursor), ("kiro", kiro)):
@@ -121,7 +122,7 @@ class DelegationTemplatesTest(unittest.TestCase):
             with self.subTest(skill=name):
                 self.assertFalse(user_only(name))
         commands = set(re.findall(r"`/([a-z][a-z-]+)`", workflow))
-        self.assertEqual(commands, {"grill-with-docs", "to-spec", "to-tickets", "implement"})
+        self.assertEqual(commands, {"grill-with-docs", "to-spec", "to-tickets", "implement", "implement-spec"})
         for name in commands:
             with self.subTest(command=name):
                 self.assertTrue(user_only(name))

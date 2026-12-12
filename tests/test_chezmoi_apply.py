@@ -99,7 +99,11 @@ class ChezmoiApplyTest(unittest.TestCase):
             for client in (".claude", ".kiro"):
                 link = target / client / "skills/visual-prototyping"
                 self.assertEqual(link.resolve(), target.resolve() / ".agents/skills/visual-prototyping")
-                self.assertIn("--task 3d", (link / "SKILL.md").read_text())
+                skill = (link / "SKILL.md").read_text()
+                for task in ("aesthetic", "reference", "webgl", "3d"):
+                    self.assertIn("--task " + task, skill)
+                self.assertIn("Three.js", skill)
+                self.assertIn("GLB", (link / "threejs.md").read_text())
                 self.assertTrue((link / "fal-balance").is_file())
 
 

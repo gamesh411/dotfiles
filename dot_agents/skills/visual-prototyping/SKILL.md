@@ -1,80 +1,50 @@
 ---
 name: visual-prototyping
-description: Generate images, video clips and Blender renders to explore a visual style, a motion idea or a 3D asset. Use when a task needs style frames, concept art, a motion reference, or a Blender scene or model.
+description: Design and verify UI, websites, screenshot matches, interactive Three.js scenes, WebGL shaders, 3D assets, images and motion. Use for visual direction, prototyping, implementation and polish.
 ---
 
 # Visual prototyping
 
-**Geometry from code, style from the model.**
-Render the exact shape yourself (SVG, canvas, Blender) and hand it to the model as a reference.
-A model asked to invent a shape redraws it differently every time; a model given the shape keeps it and adds the look.
+Start with the artifact the user will judge.
+Respect their chosen stack, existing design system and supplied assets.
+Keep the design decision and final inspection with the lead.
 
-## Choose the tool
+## Choose a workflow
 
-| Need | Tool | Cost |
+| Deliverable | Start here | Worker class |
 | --- | --- | --- |
-| A still: material, lighting, mood | Codex image tool | Codex subscription |
-| A still where size, seed, count or a named model matters | `genmedia` | billed per run |
-| A motion reference | `genmedia` video | billed per second, expensive |
-| 3D form, camera, extruded vector art, anything repeatable | `blender-axi` | free |
+| Original UI or marketing site | Real content, type, composition and a working primary action | `--task aesthetic` |
+| Match a screenshot or design | Same viewport, assets and state, then compare captures | `--task reference` |
+| Interactive 3D, procedural scene, browser animation or shader | [Three.js in the target page](threejs.md) | `--task webgl` |
+| Mesh, rig, baked texture or offline render | [Asset workflow](threejs.md#when-to-use-blender) | `--task 3d` |
+| Still, edit or motion study | [Image and video tools](media.md) | Check tool access first |
 
-## Codex image tool
+Use the [delegate skill](../delegate/SKILL.md) and `agent-capacity --json --task webgl` or the class above for bounded worker jobs.
+Give the worker the intended view, constraints, reference paths, interactions and acceptance checks.
+For mixed work, choose a class per deliverable.
+A reviewer matching a reference needs to see both images.
+A model that can write code may lack the tools to view the result.
 
-The tool is `image_gen__imagegen`, available only inside Codex.
-From another agent, use the `delegate` skill and check which Codex worker can access the image tool.
-For a verbatim prompt handoff choose an available low-effort worker such as Terra.
-Include the exact prompts and absolute reference and output paths.
+## Design and iterate
 
-- Parameters are `prompt`, `referenced_image_paths` (several allowed, order matters), `transparent_background` and `num_last_images_to_include`. Size, aspect, seed and count are set by the reference image: crop the reference to the shape you want back.
-- One image takes about 25 seconds.
-- Chain stages by passing each result as the next reference: thumbnail, value study, colour, final.
-- Count figures and objects at the first stage. A miscount survives every later stage.
-- Fix one detail with a one-sentence edit prompt that references the image being fixed.
-- When a worker reports that saving failed, the PNGs are in `~/.codex/generated_images/<session-id>/`.
+1. Inspect the existing product, real copy, content extremes and visual references.
+   Identify the focal point, intended action, constraints and what should remain unchanged.
+2. For an open brief, sketch two or three distinct compositions cheaply before committing to one.
+   Vary hierarchy, framing or interaction.
+   Use [prototype](../prototype/SKILL.md) when the user wants switchable alternatives.
+   For a fixed reference, reproduce the layout first and skip competing concepts.
+3. Build the smallest complete view with real assets and a working interaction.
+   Use semantic HTML and CSS for controls and typography, SVG for precise vectors and canvas for work that benefits from it.
+   Choose imagery that supports the content and reserve its layout space while loading.
+4. Inspect the actual output at target sizes, including narrow and wide layouts for the web.
+   Check focus order, contrast, long text, touch targets, scrolling, loading and error states.
+   For motion, inspect the start, middle, end and reduced-motion behavior.
+5. For reference work, align capture size, pixel ratio, data, font loading and animation time.
+   Overlay or diff the renders and correct large discrepancies in layout and scale before spacing, type, color and surface detail.
+   Preserve responsive behavior outside the reference size.
+6. For substantial work, have an independent reviewer inspect the rendered evidence against the brief.
+   Request specific defects by viewport, state or camera angle.
+   Reproduce findings, correct them and re-render the same views.
 
-## genmedia (fal)
-
-Check `genmedia --help` and verify local sign-in before use.
-The balance helper reads `FAL_KEY` or the macOS Keychain entry `fal-api-key` on this machine.
-The loop is `models` to find an endpoint, `schema` for its fields, `pricing` for its price, `upload` for each local input file, `run --async` to submit, then `status --download` to fetch.
-Flags on `run` are the schema's field names.
-
-**State the cost first.**
-Work out the price from `genmedia pricing` and the run's parameters, tell the user the total for the batch, and start after their go-ahead.
-Stay inside the approved amount; a larger batch is a new ask.
-Run `fal-balance` from this skill's folder before and after a batch: every fal model draws on one shared credit balance, so the difference is what the batch cost.
-An estimate from unit prices ran 37% under the real bill on a five-model video batch, so quote the estimate with a margin, and on a new endpoint run one job and read the balance before queuing more.
-
-Video drafts start small: a Flash or draft tier, 480p, 4 to 5 seconds.
-Token-priced video costs `height * width * seconds * 24 / 1024` tokens, so 5 seconds at 854x480 is about 48,000 tokens.
-
-To prototype a transition between two known states, render both frames exactly and use an endpoint that takes a first frame and a last frame.
-The model then invents only the in-between.
-Find these with `genmedia models "first last frame" --category image-to-video`, and read each schema: the frame fields are named differently per endpoint, and prices differ by more than ten times.
-Run the same frame pair through several cheap endpoints before paying for the best one.
-
-A generated clip is a reference for look and timing.
-Motion that ships in a product is rebuilt procedurally.
-
-Fetch results with `genmedia status <endpoint> <request_id> --result --json` and download the media URL it returns.
-
-The dashboard's per-model "free generations" are spent only by fal Agent chat runs and the Playground, never by the API or `genmedia`.
-An Agent chat picked a different model than asked and ran before approval, so treat that route as uncontrolled.
-A run through the Agent SDK on a model with free runs left was billed from the paid balance, so the SDK is no route to them either.
-
-`genmedia skills list` holds prompting guides for specific jobs, installed per project when one fits.
-
-## blender-axi
-
-For delegated 3D work, use the `delegate` skill and `agent-capacity --json --task 3d`.
-Prefer Codex GPT-6.3 Astra at Standard speed for geometry, lighting, materials and camera work.
-Give the worker the intended view and require both a reproducible scene and a render to inspect.
-
-`blender-axi --help` is the source of truth.
-Use the background target for renders that must repeat, and the live target when the user wants to watch or adjust the scene.
-Keep the Python that builds a scene in a file in the project and run that file, so the render can be reproduced.
-
-## Keep the recipe
-
-Save each output with what produced it: tool, endpoint or model, full prompt, parameters, seed, reference paths, and cost.
-An image with no recipe cannot be regenerated or varied.
+Deliver the working artifact with its source and a repeatable way to view it.
+State which views and interactions you checked and disclose any missing visual verification.

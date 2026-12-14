@@ -11,6 +11,9 @@
       "args": ["run", "--directory", {{ $blender | toJson }}, "blender-mcp"]
     },
 {{ end }}
+{{- range $name, $server := dig "kiro" "mcp_servers" dict . }}
+    {{ $name | toJson }}: {{ $server | toJson }},
+{{- end }}
     "open-brain": {
 {{- if eq .chezmoi.os "windows" }}
       "command": "node",

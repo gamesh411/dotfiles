@@ -26,3 +26,9 @@
 [interpreters.sh]
     command = {{ $bash | quote }}
 {{ end -}}
+{{- /* Machine-only Kiro MCP servers (internal endpoints that must not be
+       published) live in this host's config under [data.kiro.mcp_servers].
+       Re-emit them so `chezmoi init` does not drop them. */ -}}
+{{- with dig "kiro" "mcp_servers" dict . }}
+{{ dict "data" (dict "kiro" (dict "mcp_servers" .)) | toToml }}
+{{- end }}

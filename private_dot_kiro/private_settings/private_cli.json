@@ -4,7 +4,7 @@
   "autocomplete.fuzzySearch": true,
   "autocomplete.onlyShowOnTab": false,
   "autocomplete.preferVerboseSuggestions": true,
-  "chat.defaultModel": "auto",
+  "chat.defaultModel": "claude-opus-5.5",
   "chat.modelDefaults": {
     "claude-opus-4.6": {
       "output_config": {
@@ -14,6 +14,11 @@
     "claude-opus-4.8": {
       "output_config": {
         "effort": "max"
+      }
+    },
+    "claude-opus-5.5": {
+      "output_config": {
+        "effort": "high"
       }
     }
   },

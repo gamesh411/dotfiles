@@ -33,6 +33,7 @@ vim.opt.grepprg = "rg --vimgrep"
 vim.opt.winbar = "%=%m %f"
 vim.opt.exrc = true
 vim.opt.scrolloff = 8
+vim.opt.mouse = ""
 
 vim.diagnostic.config({
   virtual_text = { spacing = 4, prefix = "●" },

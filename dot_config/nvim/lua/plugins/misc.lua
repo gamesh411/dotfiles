@@ -17,6 +17,7 @@ wk.add({
   { "<leader>,", group = "Config" },
   { "<leader>b", group = "Buffer" },
   { "<leader>a", group = "AI (99)" },
+  { "<leader>k", group = "Keytrail" },
   { "<leader>u", group = "Toggle" },
 })
 

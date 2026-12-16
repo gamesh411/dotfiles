@@ -3,6 +3,12 @@ local map = vim.keymap.set
 -- Editing motions that work in both standalone Neovim and vscode-neovim
 map("v", "K", ":m '<-2<cr>gv=gv", { silent = true, desc = "Move selection up" })
 map("v", "J", ":m '>+1<cr>gv=gv", { silent = true, desc = "Move selection down" })
+map("x", "H", function()
+  require("move").horizontal(-1)
+end, { silent = true, desc = "Move selection left" })
+map("x", "L", function()
+  require("move").horizontal(1)
+end, { silent = true, desc = "Move selection right" })
 
 map("n", "gf", "gF", { desc = "Go to File with source location" })
 
@@ -20,6 +26,9 @@ map("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear search highlight" })
 
 map({ "n", "v" }, ";", ":", { desc = "Command mode" })
 
+map("i", "<S-BS>", "<BS>", { desc = "Backspace (ignore stray Shift)" })
+
+map("n", "<leader>w", "<cmd>update<cr>", { desc = "Save" })
 map({ "n", "i" }, "<C-s>", "<cmd>w<cr>", { desc = "Save" })
 map("x", "<C-s>", "<Esc><cmd>w<cr>", { desc = "Save" })
 map({ "n", "i" }, "<D-s>", "<cmd>w<cr>", { desc = "Save" })
@@ -63,6 +72,13 @@ map("n", "<leader>,r", function()
   vim.notify("Config reloaded (options/keymaps/autocmds)")
 end, { desc = "Reload config" })
 
+map({ "n", "i", "x", "s", "t" }, "<C-CR>", function()
+  require("run").run()
+end, { desc = "Run current file" })
+vim.api.nvim_create_user_command("RunCmd", function(opts)
+  require("run").set_command(opts)
+end, { nargs = "*", bang = true, complete = "shellcmd", desc = "Show or override the run command" })
+
 map("n", "<C-q>", "<cmd>q<cr>", { desc = "Quit" })
 map("n", "<leader>Q", "<cmd>qa!<cr>", { desc = "Quit all (no save)" })
 
@@ -72,3 +88,6 @@ end, { desc = "Restore session (cwd)" })
 map("n", "<leader>ss", function()
   require("session").save()
 end, { desc = "Save session (cwd)" })
+
+map("n", "<leader>kt", "<cmd>Keytrail tutor<cr>", { desc = "Keytrail tutor" })
+map("n", "<leader>kr", "<cmd>Keytrail report 7<cr>", { desc = "Keytrail report (7d)" })

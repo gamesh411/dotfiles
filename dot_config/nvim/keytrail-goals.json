@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "reviewed": "2026-12-16",
+  "next_review": "2026-12-23",
+  "exclude_ft": [],
+  "rules": [
+    {
+      "id": "vertical-walk",
+      "type": "repeat",
+      "modes": ["n", "v"],
+      "keys": ["j", "k"],
+      "max": 5,
+      "action": "block",
+      "tip": "j/k walk: use a relative count (6j/8k), s (leap), | (leap line), <C-d>/<C-u>, or ]f/[f",
+      "why": "Week of 2026-12-10: 260 incidents (37/day avg, 56-89 on heavy days), down from 2,845 walks in week 1; 95% of targets were on screen, counts used only 32 times (0.1%).",
+      "goal": "Under 30 incidents on heavy days (5k+ keys); then lower max to 3."
+    },
+    {
+      "id": "horizontal-walk",
+      "type": "repeat",
+      "modes": ["n", "v"],
+      "keys": ["h", "l"],
+      "max": 3,
+      "action": "block",
+      "tip": "h/l walk: use f/t/F/T + char, $ or ^, w/b/e, or s (leap)",
+      "why": "Week of 2026-12-10: goal met at 89 incidents (13/day, 8 on Dec 16), down from 2,179 walks; 52% of remaining walks were shortest with f/t.",
+      "goal": "Under 30 incidents a day at max 3."
+    },
+    {
+      "id": "word-walk",
+      "type": "repeat",
+      "modes": ["n", "v"],
+      "keys": ["e", "b", "w"],
+      "max": 4,
+      "action": "hint",
+      "cooldown_s": 15,
+      "tip": "word walk: jump directly with f/t + char, $ or ^, or s (leap)",
+      "why": "Week of 2026-12-10: h/l walks moved into e/b (379 streaks of 4+, median 5-6, max 27); f/t/F/T used 22 times, $ 3 times, ^ 2 times.",
+      "goal": "Under 25 incidents a day, and f/t + $/^ over 100 a week."
+    },
+    {
+      "id": "paragraph-walk",
+      "type": "repeat",
+      "modes": ["n", "v"],
+      "keys": ["{", "}"],
+      "max": 4,
+      "action": "hint",
+      "cooldown_s": 15,
+      "tip": "{/} walk: use <C-d>/<C-u>, /text, ]f/[f (func), | (leap line), or s (leap)",
+      "why": "Week of 2026-12-10: j/k walks moved into {/} (183 streaks of 4+, median 5-6, max 44, ~43% overshot); ]f/[f used 0 times, / 26 times.",
+      "goal": "Under 15 incidents a day, overshoot under 20%."
+    },
+    {
+      "id": "insert-backspace",
+      "type": "repeat",
+      "modes": ["i"],
+      "keys": ["<BS>"],
+      "max": 5,
+      "action": "hint",
+      "cooldown_s": 15,
+      "tip": "<C-w> deletes word, <C-u> clears to indent; in normal mode use ciw, db, or dt{c}",
+      "why": "Week of 2026-12-10: flat at 88 incidents (24-31 on heavy days), 4,498 <BS> (56% of special insert keys), <C-w> up from 1 to 5.",
+      "goal": "Under 15 incidents a day and <C-w> over 30 a week."
+    },
+    {
+      "id": "insert-start-bs",
+      "type": "seq",
+      "seq": ["n:i", "i:<BS>"],
+      "action": "hint",
+      "cooldown_s": 20,
+      "tip": "delete in normal mode first: X, db, dw, ciw, or r{c}/cl instead of i<BS>",
+      "why": "Week of 2026-12-10: i<BS> 133 times (plus a<BS> 103 times) entering insert mode just to backspace.",
+      "goal": "Under 10 incidents a day."
+    },
+    {
+      "id": "k-then-o",
+      "type": "seq",
+      "seq": ["n:k", "n:o"],
+      "action": "hint",
+      "cooldown_s": 10,
+      "tip": "O opens the line above directly (skip k then o)",
+      "why": "Week of 2026-12-10: 270 incidents (78-86 on heavy days); O doubled from 6 to 12, habit still firing on closing braces and blank lines.",
+      "goal": "Under 10 incidents a day and O over 50 a week."
+    },
+    {
+      "id": "typed-write",
+      "type": "cmd",
+      "pattern": "^w$",
+      "action": "hint",
+      "cooldown_s": 60,
+      "tip": "autosave writes on InsertLeave/FocusLost (<leader>ua to toggle); <leader>w for manual save",
+      "why": "Week of 2026-12-10: :w typed 768 times (up to 254/day), <C-s> only 40 times; 30% within 3s of Esc, 53 right before <C-CR>.",
+      "goal": "Under 15 typed :w a day now that InsertLeave/FocusLost autosave and <leader>w are active."
+    }
+  ]
+}

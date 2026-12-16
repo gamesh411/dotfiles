@@ -30,25 +30,37 @@ if vim.g.vscode then
   return
 end
 
--- autosave toggle
-vim.api.nvim_create_user_command("AutoSaveToggle", function()
+-- autosave on InsertLeave / FocusLost (toggle with <leader>ua)
+local function set_autosave(enable)
   local group = augroup("AutoSave", { clear = true })
-  if vim.g.autosave_enabled then
-    vim.g.autosave_enabled = false
-    vim.notify("AutoSave disabled")
-  else
-    autocmd({ "TextChanged", "TextChangedI" }, {
+  vim.g.autosave_enabled = enable
+  if enable then
+    autocmd({ "InsertLeave", "FocusLost" }, {
       group = group,
       pattern = "*",
-      callback = function()
-        if vim.bo.modified and vim.bo.buftype == "" and vim.fn.expand("%") ~= "" then
-          vim.cmd("silent! write")
+      callback = function(ev)
+        local buf = ev.buf
+        if
+          vim.bo[buf].modified
+          and not vim.bo[buf].readonly
+          and vim.bo[buf].modifiable
+          and vim.bo[buf].buftype == ""
+          and vim.api.nvim_buf_get_name(buf) ~= ""
+        then
+          vim.api.nvim_buf_call(buf, function()
+            vim.cmd("silent! update")
+          end)
         end
       end,
     })
-    vim.g.autosave_enabled = true
-    vim.notify("AutoSave enabled")
   end
+end
+
+set_autosave(true)
+
+vim.api.nvim_create_user_command("AutoSaveToggle", function()
+  set_autosave(not vim.g.autosave_enabled)
+  vim.notify(vim.g.autosave_enabled and "AutoSave enabled" or "AutoSave disabled")
 end, {})
 vim.keymap.set("n", "<leader>ua", "<cmd>AutoSaveToggle<cr>", { desc = "Toggle autosave" })
 

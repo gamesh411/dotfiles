@@ -35,6 +35,8 @@ _99.setup({
   md_files = { "agents.md" },
 })
 
+require("ai_prompts").install(_99)
+
 require("which-key").add({
   {
     -- Takes the current visual selection, opens a prompt buffer for instructions, then sends the selection + prompt to the AI provider which replaces the selection with the AI-generated result. Enters insert mode in the prompt buffer automatically.
@@ -47,6 +49,23 @@ require("which-key").add({
       end)
     end,
     desc = "99: visual edit selection",
+  },
+  {
+    -- Fixes the diagnostic(s) or inline mentor note(s) on the current line using 99 vibe. Opens a picker if multiple exist, applies directly if straightforward, or shows a follow-up resolution popup if ambiguous.
+    mode = "n",
+    "<leader>af",
+    function()
+      require("ai_fix").fix()
+    end,
+    desc = "99: fix diagnostic / note",
+  },
+  {
+    mode = "x",
+    "<leader>af",
+    function()
+      require("ai_fix").fix({ visual = true })
+    end,
+    desc = "99: fix diagnostics in selection",
   },
   {
     -- Stops/kills all in-flight AI requests. The underlying provider process is terminated and any partial results are discarded. Use this to cancel a request you no longer want.

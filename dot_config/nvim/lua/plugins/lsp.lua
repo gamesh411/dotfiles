@@ -1,4 +1,5 @@
 local capabilities = require("blink.cmp").get_lsp_capabilities()
+local uv_script = require("uv_script")
 
 vim.lsp.config("clangd", {
   cmd = { "clangd" },
@@ -7,11 +8,48 @@ vim.lsp.config("clangd", {
   capabilities = capabilities,
 })
 
+-- A client has one interpreter, so reuse only matches the same root and interpreter:
+-- a uv script never shares a server with its project or with another script's environment.
+local function same_python_env(client, config)
+  return client.name == config.name
+    and not client:is_stopped()
+    and client.root_dir == config.root_dir
+    and vim.tbl_get(client.settings, "python", "pythonPath")
+      == vim.tbl_get(config.settings or {}, "python", "pythonPath")
+end
+
 vim.lsp.config("basedpyright", {
   cmd = { "basedpyright-langserver", "--stdio" },
   filetypes = { "python" },
-  root_markers = { "pyproject.toml", "setup.py", ".git" },
   capabilities = capabilities,
+  reuse_client = same_python_env,
+  -- uv scripts keep their dependencies outside any venv basedpyright would discover,
+  -- so they get their own client pointed at the script environment's interpreter.
+  root_dir = function(bufnr, on_dir)
+    local root = vim.fs.root(bufnr, { "pyproject.toml", "setup.py", ".git" })
+    local path = vim.api.nvim_buf_get_name(bufnr)
+    if not uv_script.is_script(path) then
+      return on_dir(root)
+    end
+    uv_script.python(
+      path,
+      vim.schedule_wrap(function(python, err)
+        if not python then
+          vim.notify("uv script environment unavailable: " .. vim.trim(err), vim.log.levels.WARN)
+          return on_dir(root)
+        end
+        if not vim.api.nvim_buf_is_valid(bufnr) then
+          return
+        end
+        local config = vim.deepcopy(vim.lsp.config.basedpyright)
+        config.root_dir = vim.fs.dirname(path)
+        config.settings = vim.tbl_deep_extend("force", config.settings or {}, {
+          python = { pythonPath = python },
+        })
+        vim.lsp.start(config, { bufnr = bufnr, reuse_client = same_python_env })
+      end)
+    )
+  end,
 })
 
 vim.lsp.config("lua_ls", {

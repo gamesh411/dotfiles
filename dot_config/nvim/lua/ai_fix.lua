@@ -331,6 +331,7 @@ local function open_text_input(title, subtitle, on_submit, on_cancel)
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].swapfile = false
+  vim.bo[buf].filetype = "ai_fix_input"
 
   local cols, lines = vim.o.columns, vim.o.lines
   local width = math.min(math.max(cols - 16, 44), 76)
@@ -703,8 +704,44 @@ run_vibe = function(spec)
       qfix_items = parsed.qfix_items,
     }
     vim.schedule(function()
+      -- Snapshot changedticks of loaded file buffers before checktime so we
+      -- notify nvim-mentor selectively on buffers that actually changed.
+      local before_ticks = {}
+      for _, b in ipairs(api.nvim_list_bufs()) do
+        if api.nvim_buf_is_loaded(b) and vim.bo[b].buftype == "" and api.nvim_buf_get_name(b) ~= "" then
+          before_ticks[b] = api.nvim_buf_get_changedtick(b)
+        end
+      end
       if vim.fn.getcmdwintype() == "" then
         pcall(vim.cmd, "silent! checktime")
+      end
+      local changed_bufs = {}
+      for b, old_tick in pairs(before_ticks) do
+        if api.nvim_buf_is_valid(b) and api.nvim_buf_get_changedtick(b) ~= old_tick then
+          changed_bufs[b] = true
+        end
+      end
+      for _, qf in ipairs(parsed.qfix_items or {}) do
+        if qf.filename then
+          local b = vim.fn.bufnr(qf.filename)
+          if b ~= -1 and api.nvim_buf_is_loaded(b) then
+            changed_bufs[b] = true
+          end
+        end
+      end
+      for b in pairs(changed_bufs) do
+        -- Trigger mentor's note sweep and selective per-function passive refresh
+        -- without running unrelated BufWritePost hooks.
+        pcall(api.nvim_exec_autocmds, "BufWritePost", {
+          group = "mentor_notes",
+          buffer = b,
+          modeline = false,
+        })
+        pcall(api.nvim_exec_autocmds, "BufWritePost", {
+          group = "mentor_passive",
+          buffer = b,
+          modeline = false,
+        })
       end
       local msg = parsed.summary
       if not msg or msg == "" then
@@ -914,7 +951,26 @@ function M.fix(opts)
 
   local items = M.collect(bufnr, r1, r2)
   if #items == 0 then
-    vim.notify("99 fix: no diagnostic or inline note here", vim.log.levels.INFO)
+    local col = api.nvim_win_get_cursor(0)[2] + 1
+    local loc_label = r1 == r2 and ("Line %d"):format(r1 + 1) or ("Lines %d-%d"):format(r1 + 1, r2 + 1)
+    open_text_input(("99 Fix · %s (describe fix)"):format(loc_label), "<CR> fix  ·  <Esc>/q cancel", function(note)
+      local synthetic = {
+        {
+          lnum = r1 + 1,
+          col = col,
+          source = "user",
+          severity = vim.diagnostic.severity.INFO,
+          severity_name = "REQUEST",
+          message = note,
+        },
+      }
+      run_vibe({
+        bufnr = bufnr,
+        full_path = full_path,
+        items = synthetic,
+        snippet = line_snippet(bufnr, synthetic),
+      })
+    end)
     return
   end
 

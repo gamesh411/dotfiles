@@ -63,7 +63,7 @@ require("which-key").add({
     function()
       require("ai_providers").select_provider()
     end,
-    desc = "99: select provider / effort",
+    desc = "AI: select provider / effort (99 + Mentor)",
   },
   {
     -- Picks a model for the currently active 99 provider.
@@ -72,7 +72,7 @@ require("which-key").add({
     function()
       require("ai_providers").select_model()
     end,
-    desc = "99: select model",
+    desc = "AI: select model (99 + Mentor)",
   },
   {
     -- Stops/kills all in-flight AI requests. The underlying provider process is terminated and any partial results are discarded. Use this to cancel a request you no longer want.

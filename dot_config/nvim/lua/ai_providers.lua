@@ -469,12 +469,46 @@ function M.setup(_99)
   return build_providers(_99)
 end
 
+local MENTOR_PROVIDER_MAP = {
+  AutoBalanceProvider = "auto",
+  KiroProvider = "kiro",
+  ClaudeCodeProvider = "claude-cli",
+  AntigravityProvider = "antigravity",
+  CodexProvider = "codex",
+  GrokProvider = "grok",
+}
+
+-- Push the active global provider/model/effort to nvim-mentor for cloud-policy
+-- files. Local-policy files in nvim-mentor always remain on local Ollama.
+function M.sync_mentor(explicit_model)
+  local ok, mentor = pcall(require, "mentor")
+  if not ok or type(mentor.set_cloud_provider) ~= "function" then
+    return
+  end
+  local _99 = state._99 or require("99")
+  local p = _99.get_provider()
+  local pname = p and p._get_provider_name and p._get_provider_name() or "AutoBalanceProvider"
+  local mprov = MENTOR_PROVIDER_MAP[pname] or "auto"
+  local model = nil
+  if explicit_model then
+    model = explicit_model
+  elseif mprov ~= "auto" and mprov ~= "claude-cli" then
+    model = _99.get_model()
+  end
+  mentor.set_cloud_provider({
+    provider = mprov,
+    model = model,
+    effort = state.effort_override,
+  })
+end
+
 function M.set_effort(level)
   if level == "auto" or level == nil then
     state.effort_override = nil
   else
     state.effort_override = level
   end
+  M.sync_mentor()
 end
 
 function M.get_effort()
@@ -598,7 +632,8 @@ function M.select_model(provider_name, on_done)
       close()
       _99.set_provider(provider)
       _99.set_model(model)
-      vim.notify(("99: %s -> %s (effort: %s)"):format(pname, model, M.get_effort()), vim.log.levels.INFO)
+      M.sync_mentor(model)
+      vim.notify(("AI: %s -> %s (effort: %s)"):format(pname, model, M.get_effort()), vim.log.levels.INFO)
       if on_done then
         on_done()
       end
@@ -777,7 +812,7 @@ function M.select_provider()
     col = math.max(math.floor((cols - width) / 2), 1),
     style = "minimal",
     border = "rounded",
-    title = " 99 · Provider & Quota ",
+    title = " AI · Global Provider & Quota (99 + Mentor) ",
     title_pos = "center",
     zindex = 260,
   })
@@ -798,8 +833,13 @@ function M.select_provider()
     end
     close()
     _99.set_provider(meta.provider)
+    M.sync_mentor()
     vim.notify(
-      ("99: Provider -> %s (model: %s, effort: %s)"):format(name, _99.get_model(), M.get_effort()),
+      ("AI: Provider -> %s (model: %s, effort: %s; local files stay on Ollama)"):format(
+        name,
+        _99.get_model(),
+        M.get_effort()
+      ),
       vim.log.levels.INFO
     )
   end

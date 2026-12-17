@@ -18,6 +18,33 @@ local function same_python_env(client, config)
       == vim.tbl_get(config.settings or {}, "python", "pythonPath")
 end
 
+local PYTHON_ROOT_MARKERS = {
+  "pyproject.toml",
+  "basedpyrightconfig.json",
+  "pyrightconfig.json",
+  "setup.py",
+  "setup.cfg",
+  "requirements.txt",
+  "Pipfile",
+  ".git",
+}
+
+local function python_root(bufnr, path)
+  local root = vim.fs.root(bufnr, PYTHON_ROOT_MARKERS)
+  if root then
+    return root
+  end
+  if path == "" then
+    return nil
+  end
+  local dir = vim.fs.normalize(vim.fs.dirname(path))
+  local home = vim.env.HOME and vim.fs.normalize(vim.env.HOME) or nil
+  if dir == "/" or dir == home then
+    return nil
+  end
+  return dir
+end
+
 vim.lsp.config("basedpyright", {
   cmd = { "basedpyright-langserver", "--stdio" },
   filetypes = { "python" },
@@ -26,8 +53,8 @@ vim.lsp.config("basedpyright", {
   -- uv scripts keep their dependencies outside any venv basedpyright would discover,
   -- so they get their own client pointed at the script environment's interpreter.
   root_dir = function(bufnr, on_dir)
-    local root = vim.fs.root(bufnr, { "pyproject.toml", "setup.py", ".git" })
     local path = vim.api.nvim_buf_get_name(bufnr)
+    local root = python_root(bufnr, path)
     if not uv_script.is_script(path) then
       return on_dir(root)
     end

@@ -75,7 +75,9 @@ local function open_surround_hint(surr_type)
   end
 end
 
-local getcharstr = vim.fn.getcharstr
+local orig_getcharstr = _G._surround_orig_getcharstr or vim.fn.getcharstr
+_G._surround_orig_getcharstr = orig_getcharstr
+
 vim.fn.getcharstr = function(...)
   -- The id prompt is `pcall(vim.fn.getcharstr)` inside H.user_surround_id(surr_type),
   -- so look a few frames up for it rather than at a fixed level.
@@ -87,7 +89,7 @@ vim.fn.getcharstr = function(...)
       if not close then
         break
       end
-      local ok, res = pcall(getcharstr, ...)
+      local ok, res = pcall(orig_getcharstr, ...)
       close()
       if not ok then
         error(res, 0)
@@ -95,5 +97,5 @@ vim.fn.getcharstr = function(...)
       return res
     end
   end
-  return getcharstr(...)
+  return orig_getcharstr(...)
 end

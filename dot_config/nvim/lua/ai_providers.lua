@@ -2,6 +2,7 @@
 -- ~/.local/bin/agent-capacity), and interactive provider/model/effort picker
 -- for ThePrimeagen/99.
 local api = vim.api
+local ui = require("ui_float")
 
 local M = {}
 
@@ -22,6 +23,7 @@ local OP_TO_TASK = {
 local state = {
   _99 = nil,
   effort_override = nil, -- nil ("auto") | "low" | "medium" | "high"
+  explicit_model = nil, -- preserved across effort changes until provider changes
   cache = {}, -- [task] = { fetched_at = epoch_s, data = decoded_json }
   last_route = nil, -- { task, provider, model, effort, remaining, slack, fallback, at }
   providers = {},
@@ -172,6 +174,30 @@ function M.invalidate_cache()
   state.cache = {}
 end
 
+-- Parse `agy models` output (`<id>\t<label>`), ignoring status lines and
+-- stripping only known effort suffixes (-low, -medium, -high, -xhigh).
+function M.parse_agy_models(stdout)
+  local seen, models = {}, {}
+  for line in (stdout or ""):gmatch("[^\n]+") do
+    local id = line:match("^(%S+)\t")
+    if id then
+      local base = id:gsub("%-x?high$", ""):gsub("%-medium$", ""):gsub("%-low$", "")
+      if base ~= "" and not seen[base] then
+        seen[base] = true
+        models[#models + 1] = base
+      end
+    end
+  end
+  return models
+end
+
+local function ensure_99()
+  if state._99 then
+    return state._99
+  end
+  return require("plugins.99").ensure()
+end
+
 local function build_providers(_99)
   local Base = _99.Providers.BaseProvider
 
@@ -294,17 +320,7 @@ local function build_providers(_99)
           cb({ "gemini-4-neon", "claude-opus-5-5", "claude-sonnet-5-5" }, nil)
           return
         end
-        local seen, models = {}, {}
-        for line in (obj.stdout or ""):gmatch("[^\n]+") do
-          local id = line:match("^(%S+)")
-          if id then
-            local base = id:gsub("%-%a+$", "")
-            if base ~= "" and not seen[base] then
-              seen[base] = true
-              models[#models + 1] = base
-            end
-          end
-        end
+        local models = M.parse_agy_models(obj.stdout)
         if #models == 0 then
           models = { "gemini-4-neon", "claude-opus-5-5", "claude-sonnet-5-5" }
         end
@@ -481,18 +497,21 @@ local MENTOR_PROVIDER_MAP = {
 -- Push the active global provider/model/effort to nvim-mentor for cloud-policy
 -- files. Local-policy files in nvim-mentor always remain on local Ollama.
 function M.sync_mentor(explicit_model)
+  if explicit_model ~= nil then
+    state.explicit_model = explicit_model
+  end
   local ok, mentor = pcall(require, "mentor")
   if not ok or type(mentor.set_cloud_provider) ~= "function" then
     return
   end
-  local _99 = state._99 or require("99")
-  local p = _99.get_provider()
+  local _99 = state._99
+  local p = _99 and _99.get_provider() or nil
   local pname = p and p._get_provider_name and p._get_provider_name() or "AutoBalanceProvider"
   local mprov = MENTOR_PROVIDER_MAP[pname] or "auto"
   local model = nil
-  if explicit_model then
-    model = explicit_model
-  elseif mprov ~= "auto" and mprov ~= "claude-cli" then
+  if state.explicit_model then
+    model = state.explicit_model
+  elseif _99 and mprov ~= "auto" and mprov ~= "claude-cli" then
     model = _99.get_model()
   end
   mentor.set_cloud_provider({
@@ -529,7 +548,7 @@ function M.cycle_effort()
 end
 
 function M.select_model(provider_name, on_done)
-  local _99 = state._99 or require("99")
+  local _99 = ensure_99()
   local meta = provider_name and state.providers[provider_name] or nil
   local provider = meta and meta.provider or _99.get_provider()
   local pname = provider._get_provider_name()
@@ -549,14 +568,6 @@ function M.select_model(provider_name, on_done)
     end
 
     local current = _99.get_model()
-    local buf = api.nvim_create_buf(false, true)
-    vim.bo[buf].buftype = "nofile"
-    vim.bo[buf].bufhidden = "wipe"
-    vim.bo[buf].swapfile = false
-    vim.bo[buf].filetype = "ai_model_picker"
-
-    local cols, total_lines = vim.o.columns, vim.o.lines
-    local width = math.min(math.max(cols - 18, 44), 66)
     local selected = 1
     for i, m in ipairs(models) do
       if m == current then
@@ -565,71 +576,60 @@ function M.select_model(provider_name, on_done)
       end
     end
 
-    local win
-    local function render()
-      if not (win and api.nvim_win_is_valid(win)) then
-        return
+    local render
+    local handle = ui.open_window({
+      filetype = "ai_model_picker",
+      width = 66,
+      min_width = 36,
+      pad_x = 18,
+      height = 8,
+      title = (" 99 · Model (%s) "):format(pname:gsub("Provider$", "")),
+      zindex = 265,
+      ns = ns,
+      cursorline = true,
+      wrap = false,
+      on_resize = function()
+        render()
+      end,
+    })
+
+    local function current_index()
+      if not handle.is_valid() then
+        return nil
       end
+      local row = api.nvim_win_get_cursor(handle.win)[1]
+      if row >= 1 and row <= #models then
+        return row
+      end
+      return nil
+    end
+
+    render = function()
+      local w = handle.recompute_width()
       local lines = {}
       local marks = {}
       for i, m in ipairs(models) do
         local star = m == current and "*" or " "
-        local text = (" %s %d  %s"):format(star, i, m)
-        lines[#lines + 1] = text
+        lines[#lines + 1] = (" %s %d  %s"):format(star, i, m)
         if m == current then
           marks[#marks + 1] = { row = #lines - 1, col = 1, end_col = 2, hl = "DiagnosticOk" }
         end
         marks[#marks + 1] = { row = #lines - 1, col = 3, end_col = 3 + #tostring(i), hl = "Special" }
       end
-      lines[#lines + 1] = string.rep("-", width - 2)
-      marks[#marks + 1] = { row = #lines - 1, col = 0, end_col = width - 2, hl = "Comment" }
+      lines[#lines + 1] = string.rep("-", w - 2)
+      marks[#marks + 1] = { row = #lines - 1, col = 0, end_col = w - 2, hl = "Comment" }
       lines[#lines + 1] = " 1-9/<CR> select   q/<Esc> back"
       marks[#marks + 1] = { row = #lines - 1, col = 0, end_col = #lines[#lines], hl = "Comment" }
 
-      local height = math.min(#lines, math.max(total_lines - 6, 6))
-      api.nvim_win_set_config(win, {
-        relative = "editor",
-        width = width,
-        height = height,
-        row = math.max(math.floor((total_lines - height) / 2) - 1, 1),
-        col = math.max(math.floor((cols - width) / 2), 1),
-      })
-      vim.bo[buf].modifiable = true
-      api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-      vim.bo[buf].modifiable = false
-      api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-      for _, mk in ipairs(marks) do
-        pcall(api.nvim_buf_set_extmark, buf, ns, mk.row, mk.col, { end_col = mk.end_col, hl_group = mk.hl })
-      end
-      pcall(api.nvim_win_set_cursor, win, { selected, 0 })
-    end
-
-    win = api.nvim_open_win(buf, true, {
-      relative = "editor",
-      width = width,
-      height = 8,
-      row = math.max(math.floor((total_lines - 8) / 2) - 1, 1),
-      col = math.max(math.floor((cols - width) / 2), 1),
-      style = "minimal",
-      border = "rounded",
-      title = (" 99 · Model (%s) "):format(pname:gsub("Provider$", "")),
-      title_pos = "center",
-      zindex = 265,
-    })
-    vim.wo[win].cursorline = true
-
-    local function close()
-      if api.nvim_win_is_valid(win) then
-        pcall(api.nvim_win_close, win, true)
-      end
+      handle.render(lines, marks, selected)
     end
 
     local function pick(idx)
-      local model = models[idx]
+      local model = idx and models[idx]
       if not model then
         return
       end
-      close()
+      handle.close()
       _99.set_provider(provider)
       _99.set_model(model)
       M.sync_mentor(model)
@@ -639,33 +639,41 @@ function M.select_model(provider_name, on_done)
       end
     end
 
-    local function bmap(lhs, fn)
-      vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true })
+    local function step(delta)
+      local idx = current_index() or selected
+      selected = ((idx - 1 + delta) % #models) + 1
+      render()
     end
 
-    bmap("j", function()
-      selected = (selected % #models) + 1
-      render()
+    api.nvim_create_autocmd("CursorMoved", {
+      buffer = handle.buf,
+      callback = function()
+        local idx = current_index()
+        if idx then
+          selected = idx
+        end
+      end,
+    })
+
+    handle.bmap("j", function()
+      step(1)
     end)
-    bmap("<Down>", function()
-      selected = (selected % #models) + 1
-      render()
+    handle.bmap("<Down>", function()
+      step(1)
     end)
-    bmap("k", function()
-      selected = ((selected - 2) % #models) + 1
-      render()
+    handle.bmap("k", function()
+      step(-1)
     end)
-    bmap("<Up>", function()
-      selected = ((selected - 2) % #models) + 1
-      render()
+    handle.bmap("<Up>", function()
+      step(-1)
     end)
-    bmap("<CR>", function()
-      pick(selected)
+    handle.bmap("<CR>", function()
+      pick(current_index())
     end)
-    bmap("q", close)
-    bmap("<Esc>", close)
+    handle.bmap("q", handle.close)
+    handle.bmap("<Esc>", handle.close)
     for i = 1, math.min(#models, 9) do
-      bmap(tostring(i), function()
+      handle.bmap(tostring(i), function()
         pick(i)
       end)
     end
@@ -676,18 +684,9 @@ end
 
 -- Sleek floating Provider + Quota + Effort picker (<leader>ap).
 function M.select_provider()
-  local _99 = state._99 or require("99")
+  local _99 = ensure_99()
   local current_provider = _99.get_provider()
   local current_name = current_provider and current_provider._get_provider_name() or ""
-
-  local cols, total_lines = vim.o.columns, vim.o.lines
-  local width = math.min(math.max(cols - 6, 64), 84)
-
-  local buf = api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].filetype = "ai_provider_picker"
 
   local selected = 1
   for i, name in ipairs(state.order) do
@@ -700,8 +699,8 @@ function M.select_provider()
   local quotas = {}
   local auto_preview = "checking quota..."
   local refreshing = false
+  local refresh_seq = 0
   local list_start = 4
-  local win
 
   local function update_from_report(report, err)
     refreshing = false
@@ -719,14 +718,42 @@ function M.select_provider()
   end
 
   local cached = state.cache.routine
-  if cached then
+  local cache_fresh = cached and (os.time() - cached.fetched_at) < CACHE_TTL_SEC
+  if cache_fresh then
     update_from_report(cached.data, nil)
   end
 
-  local function render()
-    if not (win and api.nvim_win_is_valid(win)) then
-      return
+  local render
+  local handle = ui.open_window({
+    filetype = "ai_provider_picker",
+    width = 84,
+    min_width = 40,
+    pad_x = 6,
+    height = 11,
+    title = " AI · Global Provider & Quota (99 + Mentor) ",
+    zindex = 260,
+    ns = ns,
+    cursorline = true,
+    wrap = false,
+    on_resize = function()
+      render()
+    end,
+  })
+
+  local function current_index()
+    if not handle.is_valid() then
+      return nil
     end
+    local row = api.nvim_win_get_cursor(handle.win)[1]
+    local idx = row - list_start + 1
+    if idx >= 1 and idx <= #state.order then
+      return idx
+    end
+    return nil
+  end
+
+  render = function()
+    local w = handle.recompute_width()
     local lines = {}
     local marks = {}
 
@@ -742,7 +769,7 @@ function M.select_provider()
       (" Active: %-20s  Model: %-16s  Effort: %s"):format(current_name:gsub("Provider$", ""), cur_model, M.get_effort()),
       "DiagnosticInfo"
     )
-    add(string.rep("-", width - 2), "Comment")
+    add(string.rep("-", w - 2), "Comment")
     list_start = #lines + 1
 
     for i, name in ipairs(state.order) do
@@ -781,57 +808,20 @@ function M.select_provider()
       marks[#marks + 1] = { row = r, col = #left, end_col = #left + #right, hl = right_hl }
     end
 
-    add(string.rep("-", width - 2), "Comment")
+    add(string.rep("-", w - 2), "Comment")
     add(" 1-6/<CR> pick  m model  e effort  r refresh  q/<Esc> close", "Comment")
 
-    local height = math.min(#lines, math.max(total_lines - 6, 8))
-    api.nvim_win_set_config(win, {
-      relative = "editor",
-      width = width,
-      height = height,
-      row = math.max(math.floor((total_lines - height) / 2) - 1, 1),
-      col = math.max(math.floor((cols - width) / 2), 1),
-    })
-
-    vim.bo[buf].modifiable = true
-    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-    vim.bo[buf].modifiable = false
-
-    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    for _, mk in ipairs(marks) do
-      pcall(api.nvim_buf_set_extmark, buf, ns, mk.row, mk.col, { end_col = mk.end_col, hl_group = mk.hl })
-    end
-    pcall(api.nvim_win_set_cursor, win, { list_start + selected - 1, 0 })
-  end
-
-  win = api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = width,
-    height = 11,
-    row = math.max(math.floor((total_lines - 11) / 2) - 1, 1),
-    col = math.max(math.floor((cols - width) / 2), 1),
-    style = "minimal",
-    border = "rounded",
-    title = " AI · Global Provider & Quota (99 + Mentor) ",
-    title_pos = "center",
-    zindex = 260,
-  })
-  vim.wo[win].cursorline = true
-  vim.wo[win].wrap = false
-
-  local function close()
-    if api.nvim_win_is_valid(win) then
-      pcall(api.nvim_win_close, win, true)
-    end
+    handle.render(lines, marks, list_start + selected - 1)
   end
 
   local function choose(idx)
-    local name = state.order[idx]
+    local name = idx and state.order[idx]
     local meta = name and state.providers[name]
     if not meta then
       return
     end
-    close()
+    handle.close()
+    state.explicit_model = nil
     _99.set_provider(meta.provider)
     M.sync_mentor()
     vim.notify(
@@ -845,61 +835,77 @@ function M.select_provider()
   end
 
   local function refresh(force)
+    refresh_seq = refresh_seq + 1
+    local my_seq = refresh_seq
     refreshing = true
     render()
     M.fetch_capacity("routine", { force = force }, function(report, err)
+      if my_seq ~= refresh_seq or not handle.is_valid() then
+        return
+      end
       update_from_report(report, err)
       render()
     end)
   end
 
-  local function bmap(lhs, fn)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true })
-  end
-
   local function step(delta)
-    selected = ((selected - 1 + delta) % #state.order) + 1
+    local idx = current_index() or selected
+    selected = ((idx - 1 + delta) % #state.order) + 1
     render()
   end
 
-  bmap("j", function()
+  api.nvim_create_autocmd("CursorMoved", {
+    buffer = handle.buf,
+    callback = function()
+      local idx = current_index()
+      if idx then
+        selected = idx
+      end
+    end,
+  })
+
+  handle.bmap("j", function()
     step(1)
   end)
-  bmap("<Down>", function()
+  handle.bmap("<Down>", function()
     step(1)
   end)
-  bmap("k", function()
+  handle.bmap("k", function()
     step(-1)
   end)
-  bmap("<Up>", function()
+  handle.bmap("<Up>", function()
     step(-1)
   end)
-  bmap("<CR>", function()
-    choose(selected)
+  handle.bmap("<CR>", function()
+    choose(current_index())
   end)
-  bmap("e", function()
+  handle.bmap("e", function()
     M.cycle_effort()
     render()
   end)
-  bmap("m", function()
-    local name = state.order[selected]
-    close()
+  handle.bmap("m", function()
+    local idx = current_index()
+    if not idx then
+      return
+    end
+    local name = state.order[idx]
+    handle.close()
     M.select_model(name)
   end)
-  bmap("r", function()
+  handle.bmap("r", function()
     refresh(true)
   end)
-  bmap("q", close)
-  bmap("<Esc>", close)
+  handle.bmap("q", handle.close)
+  handle.bmap("<Esc>", handle.close)
 
   for i = 1, math.min(#state.order, 9) do
-    bmap(tostring(i), function()
+    handle.bmap(tostring(i), function()
       choose(i)
     end)
   end
 
   render()
-  if not cached then
+  if not cache_fresh then
     refresh(false)
   end
 end

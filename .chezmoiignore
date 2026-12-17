@@ -38,10 +38,9 @@ tests
 **/__pycache__
 **/*.pyc
 
-# This Mac runs nvim-mentor, which other machines can't build (SSH clone,
-# make and Go), so its plugin list and lockfile diverge from the shared ones.
+# This Mac runs nvim-mentor and keytrail via SSH clones (templated in
+# plugins/init.lua.tmpl), so its vim.pack lockfile diverges from other machines.
 {{ if eq .chezmoi.os "darwin" }}
-.config/nvim/lua/plugins/init.lua
 .config/nvim/nvim-pack-lock.json
 {{ end }}
 

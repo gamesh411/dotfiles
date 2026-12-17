@@ -61,6 +61,20 @@ local function brackets(line)
   return found
 end
 
+local function is_comment_only(lnum)
+  local trimmed = vim.fn.getline(lnum):match("^%s*(.-)%s*$")
+  if trimmed == "" then
+    return true
+  end
+  if vim.startswith(trimmed, "//") then
+    return true
+  end
+  if vim.startswith(trimmed, "/*") and vim.endswith(trimmed, "*/") and not trimmed:sub(3, -3):find("*/", 1, true) then
+    return true
+  end
+  return false
+end
+
 local function is_case(line)
   return line:match("^%s*case%f[^%w_]") ~= nil
 end
@@ -78,7 +92,7 @@ function M.indent()
   end
 
   local prev = vim.fn.prevnonblank(lnum - 1)
-  while prev > 0 and is_text(prev) do
+  while prev > 0 and (is_text(prev) or is_comment_only(prev)) do
     prev = vim.fn.prevnonblank(prev - 1)
   end
   if prev == 0 then

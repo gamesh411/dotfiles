@@ -63,10 +63,15 @@ select_map("ii", "@conditional.inner", "Inside conditional")
 select_map("al", "@loop.outer", "Around loop")
 select_map("il", "@loop.inner", "Inside loop")
 
--- Goto next/prev start of function/class
+-- Goto next/prev start of function/class/argument
 local goto_map = function(lhs, query, backward, desc)
   map({ "n", "x", "o" }, lhs, function()
-    require("nvim-treesitter-textobjects.move").goto_next_start(query, "textobjects", backward)
+    local move = require("nvim-treesitter-textobjects.move")
+    if backward then
+      move.goto_previous_start(query, "textobjects")
+    else
+      move.goto_next_start(query, "textobjects")
+    end
   end, { desc = desc })
 end
 

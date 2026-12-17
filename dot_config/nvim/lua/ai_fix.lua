@@ -9,6 +9,7 @@
 --     concrete options; a follow-up popup lets you pick an option or type a
 --     custom reply (deferred cleanly until InsertLeave if you are typing).
 local api = vim.api
+local ui = require("ui_float")
 
 local M = {}
 
@@ -21,49 +22,16 @@ local SEVERITY_META = {
   [vim.diagnostic.severity.HINT] = { tag = "H", hl = "DiagnosticHint", rank = 4 },
 }
 
-local pending_clarify = nil
+local pending_clarifies = {}
+local clarify_open = false
 local defer_group = api.nvim_create_augroup("AiFixDefer", { clear = true })
 
 local function collapse_ws(s)
   return (s:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-local function wrap_text(text, width)
-  local out = {}
-  for para in (text .. "\n"):gmatch("(.-)\n") do
-    local trimmed = para:gsub("%s+$", "")
-    if trimmed == "" then
-      out[#out + 1] = ""
-    else
-      local line = ""
-      for word in trimmed:gmatch("%S+") do
-        if line == "" then
-          line = word
-        elseif vim.fn.strdisplaywidth(line) + 1 + vim.fn.strdisplaywidth(word) <= width then
-          line = line .. " " .. word
-        else
-          out[#out + 1] = line
-          line = word
-        end
-      end
-      if line ~= "" then
-        out[#out + 1] = line
-      end
-    end
-  end
-  return out
-end
-
-local function truncate(text, max_w)
-  if vim.fn.strdisplaywidth(text) <= max_w then
-    return text
-  end
-  local out = text
-  while #out > 0 and vim.fn.strdisplaywidth(out .. "...") > max_w do
-    out = vim.fn.strcharpart(out, 0, vim.fn.strchars(out) - 1)
-  end
-  return out .. "..."
-end
+local wrap_text = ui.wrap_text
+local truncate = ui.truncate
 
 local function severity_name(sev)
   if sev == vim.diagnostic.severity.ERROR then
@@ -89,14 +57,15 @@ function M.collect(bufnr, r1, r2)
       local src = d.source or "diagnostic"
       local msg = (d.message or ""):gsub("^%s+", ""):gsub("%s+$", "")
       if msg ~= "" then
-        local key = ("%d:%s:%s"):format(row, src, msg)
+        local col = (d.col or 0) + 1
+        local key = ("%d:%d:%s:%s:%s"):format(row, col, src, tostring(d.code or ""), msg)
         if not seen[key] then
           seen[key] = true
           local meta = SEVERITY_META[d.severity] or { tag = "N", hl = "DiagnosticInfo", rank = 5 }
           local is_mentor = src == "mentor"
           items[#items + 1] = {
             lnum = row + 1,
-            col = (d.col or 0) + 1,
+            col = col,
             source = src,
             severity = d.severity,
             severity_name = severity_name(d.severity),
@@ -160,16 +129,20 @@ function M.collect(bufnr, r1, r2)
   return items
 end
 
--- Parse the agent's <TEMP_FILE> output into either:
+-- Parse the agent's <TEMP_FILE> output into:
 --   { status = "clarify", question = string, options = { { label, detail }, ... } }
--- or:
 --   { status = "fixed", summary = string|nil, qfix_items = table }
+--   { status = "failed", summary = string }
 function M.parse_response(raw)
   local text = (raw or ""):gsub("\r\n", "\n")
   -- Strip optional surrounding markdown code fence if the model added one.
   local fenced = text:match("^%s*```%w*\n(.-)\n```%s*$")
   if fenced then
     text = fenced
+  end
+
+  if text:match("^%s*$") then
+    return { status = "failed", summary = "agent returned an empty response" }
   end
 
   local status_line = text:match("STATUS:%s*(%u+)")
@@ -220,7 +193,22 @@ function M.parse_response(raw)
   if summary then
     summary = collapse_ws(summary)
   end
+
+  if status_line and status_line ~= "FIXED" then
+    return {
+      status = "failed",
+      summary = summary or ("agent returned STATUS: " .. status_line),
+    }
+  end
+
   local qfix_items = QFixHelpers.create_qfix_entries(text)
+  if not status_line and not summary and #qfix_items == 0 then
+    return {
+      status = "failed",
+      summary = "unrecognized agent response: " .. truncate(collapse_ws(text), 80),
+    }
+  end
+
   return {
     status = "fixed",
     summary = summary,
@@ -232,10 +220,12 @@ local function format_items_for_prompt(items)
   local parts = {}
   for i, item in ipairs(items) do
     local code_part = item.code and (" [" .. tostring(item.code) .. "]") or ""
-    parts[#parts + 1] = ("%d. Line %d, col %d (%s, %s%s): %s"):format(
+    local loc = (item.end_lnum and item.end_lnum > item.lnum)
+        and ("Lines %d-%d, col %d"):format(item.lnum, item.end_lnum, item.col)
+      or ("Line %d, col %d"):format(item.lnum, item.col)
+    parts[#parts + 1] = ("%d. %s (%s, %s%s): %s"):format(
       i,
-      item.lnum,
-      item.col,
+      loc,
       item.source,
       item.severity_name,
       code_part,
@@ -246,10 +236,10 @@ local function format_items_for_prompt(items)
 end
 
 local function line_snippet(bufnr, items)
-  local min_l, max_l = items[1].lnum, items[1].lnum
+  local min_l, max_l = items[1].lnum, items[1].end_lnum or items[1].lnum
   for _, item in ipairs(items) do
     min_l = math.min(min_l, item.lnum)
-    max_l = math.max(max_l, item.lnum)
+    max_l = math.max(max_l, item.end_lnum or item.lnum)
   end
   local total = api.nvim_buf_line_count(bufnr)
   local from = math.max(min_l - 8, 1)
@@ -325,107 +315,69 @@ function M.build_prompt(spec)
   return table.concat(parts, "\n")
 end
 
--- Small floating text input for optional extra instructions or custom follow-up reply.
 local function open_text_input(title, subtitle, on_submit, on_cancel)
-  local buf = api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].filetype = "ai_fix_input"
-
-  local cols, lines = vim.o.columns, vim.o.lines
-  local width = math.min(math.max(cols - 16, 44), 76)
-  local height = 4
-
-  local win = api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = width,
-    height = height,
-    row = math.max(math.floor((lines - height) / 2) - 1, 1),
-    col = math.max(math.floor((cols - width) / 2), 1),
-    style = "minimal",
-    border = "rounded",
-    title = " " .. title .. " ",
-    title_pos = "center",
-    footer = " " .. (subtitle or "<CR> submit  ·  <Esc>/q cancel") .. " ",
-    footer_pos = "center",
+  return ui.open_text_input({
+    title = title,
+    footer = subtitle,
+    filetype = "ai_fix_input",
     zindex = 270,
+    on_submit = on_submit,
+    on_cancel = on_cancel,
   })
-  vim.wo[win].wrap = true
-
-  local closed = false
-  local function close()
-    if closed then
-      return
-    end
-    closed = true
-    if api.nvim_win_is_valid(win) then
-      pcall(api.nvim_win_close, win, true)
-    end
-  end
-
-  local function submit()
-    local text = table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
-    text = text:gsub("^%s+", ""):gsub("%s+$", "")
-    vim.cmd("stopinsert")
-    close()
-    if text ~= "" then
-      on_submit(text)
-    elseif on_cancel then
-      on_cancel()
-    end
-  end
-
-  local function cancel()
-    vim.cmd("stopinsert")
-    close()
-    if on_cancel then
-      on_cancel()
-    end
-  end
-
-  vim.keymap.set("i", "<CR>", submit, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set("n", "<CR>", submit, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set("n", "q", cancel, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set("n", "<Esc>", cancel, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set("i", "<C-c>", cancel, { buffer = buf, silent = true, nowait = true })
-
-  vim.schedule(function()
-    if api.nvim_win_is_valid(win) then
-      vim.cmd("startinsert")
-    end
-  end)
 end
 
 local run_vibe
+local present_next_clarify
 
 -- Interactive Follow-Up Resolution popup when the agent returns STATUS: CLARIFY.
 local function open_clarify_popup(payload)
-  pending_clarify = nil
+  clarify_open = true
   api.nvim_clear_autocmds({ group = defer_group })
 
   local spec = payload.spec
   local parsed = payload.parsed
   local options = parsed.options or {}
 
-  local cols, total_lines = vim.o.columns, vim.o.lines
-  local width = math.min(math.max(cols - 12, 52), 84)
-  local inner_w = width - 4
-
-  local buf = api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].filetype = "ai_fix_clarify"
-
   local show_diag = false
   local row_to_choice = {}
-  local win
+  local render
 
-  local function render()
-    if not (win and api.nvim_win_is_valid(win)) then
-      return
+  local handle = ui.open_window({
+    filetype = "ai_fix_clarify",
+    width = 84,
+    min_width = 40,
+    height = 12,
+    title = " 99 Fix · Choose Resolution ",
+    zindex = 260,
+    ns = ns,
+    cursorline = true,
+    wrap = false,
+    on_resize = function()
+      render(false)
+    end,
+  })
+
+  local function finish_close()
+    handle.close()
+    clarify_open = false
+    if #pending_clarifies > 0 then
+      vim.schedule(present_next_clarify)
     end
+  end
+
+  local function first_choice_row()
+    local first_row
+    for row_idx in pairs(row_to_choice) do
+      if not first_row or row_idx < first_row then
+        first_row = row_idx
+      end
+    end
+    return first_row
+  end
+
+  render = function(move_to_first)
+    local w = handle.recompute_width()
+    local inner_w = math.max(w - 4, 8)
     local lines = {}
     local marks = {}
     row_to_choice = {}
@@ -447,7 +399,7 @@ local function open_clarify_popup(payload)
     add(header, "Comment")
 
     if show_diag then
-      add(string.rep("-", inner_w + 2), "Comment")
+      add(string.rep("-", w - 2), "Comment")
       for _, item in ipairs(spec.items) do
         local prefix = (" [%s] "):format(item.source)
         for idx, wl in ipairs(wrap_text(prefix .. item.message, inner_w)) do
@@ -456,7 +408,7 @@ local function open_clarify_popup(payload)
       end
     end
 
-    add(string.rep("-", inner_w + 2), "Comment")
+    add(string.rep("-", w - 2), "Comment")
     add(" Agent question", "Title")
     for _, wl in ipairs(wrap_text(parsed.question, inner_w)) do
       add("  " .. wl)
@@ -473,11 +425,11 @@ local function open_clarify_popup(payload)
       marks[#marks + 1] = {
         row = row_idx - 1,
         col = 2,
-        end_col = 5 + #tostring(i),
+        end_col = 4 + #tostring(i),
         hl = "Special",
       }
       if opt.detail and opt.detail ~= "" and opt.detail ~= opt.label then
-        for _, wl in ipairs(wrap_text(opt.detail, inner_w - 6)) do
+        for _, wl in ipairs(wrap_text(opt.detail, math.max(inner_w - 6, 8))) do
           add("      " .. wl, "Comment")
           row_to_choice[#lines] = { kind = "option", index = i, opt = opt }
         end
@@ -490,54 +442,24 @@ local function open_clarify_popup(payload)
     marks[#marks + 1] = { row = custom_row - 1, col = 2, end_col = 5, hl = "Function" }
 
     add("")
-    add(string.rep("-", inner_w + 2), "Comment")
+    add(string.rep("-", w - 2), "Comment")
     add(" 1-9 / <CR> apply   e custom   d toggle diagnostic   q/<Esc> dismiss", "Comment")
 
-    local height = math.min(#lines, math.max(total_lines - 6, 10))
-    api.nvim_win_set_config(win, {
-      relative = "editor",
-      width = width,
-      height = height,
-      row = math.max(math.floor((total_lines - height) / 2) - 1, 1),
-      col = math.max(math.floor((cols - width) / 2), 1),
-    })
-
-    vim.bo[buf].modifiable = true
-    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-    vim.bo[buf].modifiable = false
-
-    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    for _, m in ipairs(marks) do
-      pcall(api.nvim_buf_set_extmark, buf, ns, m.row, m.col, {
-        end_col = m.end_col,
-        hl_group = m.hl,
-      })
-    end
-  end
-
-  win = api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = width,
-    height = 12,
-    row = math.max(math.floor((total_lines - 12) / 2) - 1, 1),
-    col = math.max(math.floor((cols - width) / 2), 1),
-    style = "minimal",
-    border = "rounded",
-    title = " 99 Fix · Choose Resolution ",
-    title_pos = "center",
-    zindex = 260,
-  })
-  vim.wo[win].cursorline = true
-  vim.wo[win].wrap = false
-
-  local function close()
-    if api.nvim_win_is_valid(win) then
-      pcall(api.nvim_win_close, win, true)
-    end
+    handle.render(lines, marks, move_to_first and first_choice_row() or nil)
   end
 
   local function dispatch_choice(choice_text)
-    close()
+    finish_close()
+    if api.nvim_buf_is_valid(spec.bufnr) then
+      local cur_path = api.nvim_buf_get_name(spec.bufnr)
+      if cur_path ~= "" and cur_path ~= spec.full_path then
+        vim.notify("99 fix aborted: buffer path changed since clarification was requested", vim.log.levels.WARN)
+        return
+      end
+    elseif vim.fn.filereadable(spec.full_path) == 0 then
+      vim.notify("99 fix aborted: target file no longer exists", vim.log.levels.WARN)
+      return
+    end
     local next_spec = vim.tbl_extend("force", spec, {
       resolution = {
         question = parsed.question,
@@ -548,41 +470,24 @@ local function open_clarify_popup(payload)
   end
 
   local function ask_custom()
-    close()
+    handle.close()
     open_text_input("99 Fix · Custom Resolution", "<CR> send  ·  <Esc>/q back", function(reply)
+      clarify_open = false
       dispatch_choice(reply)
     end, function()
       open_clarify_popup(payload)
     end)
   end
 
-  local function bmap(lhs, fn)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true })
-  end
-
-  local function first_choice_row()
-    local first_row
-    for row_idx in pairs(row_to_choice) do
-      if not first_row or row_idx < first_row then
-        first_row = row_idx
-      end
-    end
-    return first_row
-  end
-
-  bmap("q", close)
-  bmap("<Esc>", close)
-  bmap("e", ask_custom)
-  bmap("d", function()
+  handle.bmap("q", finish_close)
+  handle.bmap("<Esc>", finish_close)
+  handle.bmap("e", ask_custom)
+  handle.bmap("d", function()
     show_diag = not show_diag
-    render()
-    local r = first_choice_row()
-    if r then
-      pcall(api.nvim_win_set_cursor, win, { r, 0 })
-    end
+    render(true)
   end)
-  bmap("<CR>", function()
-    local row = api.nvim_win_get_cursor(win)[1]
+  handle.bmap("<CR>", function()
+    local row = api.nvim_win_get_cursor(handle.win)[1]
     local entry = row_to_choice[row]
     if not entry then
       return
@@ -599,7 +504,7 @@ local function open_clarify_popup(payload)
   end)
 
   for i = 1, math.min(#options, 9) do
-    bmap(tostring(i), function()
+    handle.bmap(tostring(i), function()
       local opt = options[i]
       local text = opt.label
       if opt.detail and opt.detail ~= opt.label then
@@ -609,42 +514,61 @@ local function open_clarify_popup(payload)
     end)
   end
 
-  render()
-  local r = first_choice_row()
-  if r then
-    pcall(api.nvim_win_set_cursor, win, { r, 0 })
-  end
+  render(true)
 end
 
-local function present_clarify(payload)
+local function can_present_now()
+  if clarify_open then
+    return false
+  end
+  if vim.fn.getcmdwintype() ~= "" then
+    return false
+  end
   local mode = vim.fn.mode(1):sub(1, 1)
   local cur_win = api.nvim_get_current_win()
   local in_float = api.nvim_win_get_config(cur_win).relative ~= ""
+  return mode == "n" and not in_float
+end
 
-  if mode == "n" and not in_float then
-    open_clarify_popup(payload)
+present_next_clarify = function()
+  if #pending_clarifies == 0 then
+    api.nvim_clear_autocmds({ group = defer_group })
+    return
+  end
+  if can_present_now() then
+    local next_payload = table.remove(pending_clarifies, 1)
+    open_clarify_popup(next_payload)
     return
   end
 
-  -- Never interrupt typing in Insert/Visual/Cmdline or another modal float.
-  pending_clarify = payload
-  vim.notify("99 fix needs your choice (opens when you leave Insert, or press <leader>af)", vim.log.levels.INFO)
   api.nvim_clear_autocmds({ group = defer_group })
-  api.nvim_create_autocmd({ "InsertLeave", "CmdlineLeave" }, {
+  api.nvim_create_autocmd({ "ModeChanged", "WinEnter", "CmdlineLeave", "CmdwinLeave" }, {
     group = defer_group,
-    once = true,
     callback = function()
       vim.schedule(function()
-        if pending_clarify then
-          present_clarify(pending_clarify)
+        if #pending_clarifies > 0 and can_present_now() then
+          present_next_clarify()
         end
       end)
     end,
   })
 end
 
+local function enqueue_clarify(payload)
+  pending_clarifies[#pending_clarifies + 1] = payload
+  if can_present_now() then
+    present_next_clarify()
+  else
+    vim.notify(
+      "99 fix needs your choice (opens when you return to Normal mode, or press <leader>af)",
+      vim.log.levels.INFO
+    )
+    present_next_clarify()
+  end
+end
+
 run_vibe = function(spec)
-  local _99 = require("99")
+  local _99 = require("plugins.99").ensure()
   local Prompt = require("99.prompt")
   local CleanUp = require("99.ops.clean-up")
 
@@ -655,10 +579,18 @@ run_vibe = function(spec)
   end
 
   -- Flush unsaved buffer changes so the agent edits the current file state.
+  -- Abort if saving fails so the agent never operates on stale disk contents.
   if api.nvim_buf_is_valid(spec.bufnr) and vim.bo[spec.bufnr].modified then
-    api.nvim_buf_call(spec.bufnr, function()
-      pcall(vim.cmd, "silent! update")
+    local ok, err = api.nvim_buf_call(spec.bufnr, function()
+      return pcall(vim.cmd, "silent update")
     end)
+    if not ok or vim.bo[spec.bufnr].modified then
+      vim.notify(
+        "99 fix aborted: could not save buffer (" .. tostring(err or "buffer still modified") .. ")",
+        vim.log.levels.ERROR
+      )
+      return nil
+    end
   end
 
   local prompt_text = M.build_prompt(spec)
@@ -686,6 +618,13 @@ run_vibe = function(spec)
     end
 
     local parsed = M.parse_response(response)
+    if parsed.status == "failed" then
+      vim.notify(
+        "99 fix failed: " .. truncate(collapse_ws(parsed.summary or "unknown error"), 100),
+        vim.log.levels.ERROR
+      )
+      return
+    end
     if parsed.status == "clarify" then
       context.data = {
         type = "vibe",
@@ -693,7 +632,7 @@ run_vibe = function(spec)
         qfix_items = {},
       }
       vim.schedule(function()
-        present_clarify({ spec = spec, parsed = parsed })
+        enqueue_clarify({ spec = spec, parsed = parsed })
       end)
       return
     end
@@ -761,24 +700,40 @@ end
 
 -- Compact floating picker when multiple diagnostics/notes sit on the line(s).
 local function open_picker(bufnr, full_path, items)
-  local cols, total_lines = vim.o.columns, vim.o.lines
-  local width = math.min(math.max(cols - 12, 54), 86)
-  local inner_w = width - 4
-
-  local buf = api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].filetype = "ai_fix_picker"
-
   local selected = 1
   local list_start = 1
-  local win
+  local render
 
-  local function render()
-    if not (win and api.nvim_win_is_valid(win)) then
-      return
+  local handle = ui.open_window({
+    filetype = "ai_fix_picker",
+    width = 86,
+    min_width = 40,
+    height = 10,
+    title = (" 99 Fix · Pick Diagnostic (%d) "):format(#items),
+    zindex = 260,
+    ns = ns,
+    cursorline = true,
+    wrap = false,
+    on_resize = function()
+      render()
+    end,
+  })
+
+  local function current_index()
+    if not handle.is_valid() then
+      return nil
     end
+    local row = api.nvim_win_get_cursor(handle.win)[1]
+    local idx = row - list_start + 1
+    if idx >= 1 and idx <= #items then
+      return idx
+    end
+    return nil
+  end
+
+  render = function()
+    local w = handle.recompute_width()
+    local inner_w = math.max(w - 4, 8)
     local lines = {}
     local marks = {}
 
@@ -791,7 +746,7 @@ local function open_picker(bufnr, full_path, items)
 
     for i, item in ipairs(items) do
       local prefix = (" %d  %s [%s] "):format(i, item.tag, item.source)
-      local msg_w = math.max(inner_w - vim.fn.strdisplaywidth(prefix), 12)
+      local msg_w = math.max(inner_w - vim.fn.strdisplaywidth(prefix), 8)
       local line = prefix .. truncate(collapse_ws(item.message), msg_w)
       add(line)
       local r = #lines - 1
@@ -804,60 +759,19 @@ local function open_picker(bufnr, full_path, items)
 
     -- Live full-message preview for the currently highlighted diagnostic.
     local cur = items[selected]
-    add(string.rep("-", inner_w + 2), "Comment")
+    add(string.rep("-", w - 2), "Comment")
     add((" Line %d · %s · %s"):format(cur.lnum, cur.source, cur.severity_name), cur.hl)
     for _, wl in ipairs(wrap_text(cur.message, inner_w)) do
       add(" " .. wl)
     end
-    add(string.rep("-", inner_w + 2), "Comment")
+    add(string.rep("-", w - 2), "Comment")
     add(" 1-9/<CR> fix   a fix all   e add note & fix   q/<Esc> cancel", "Comment")
 
-    local height = math.min(#lines, math.max(total_lines - 6, 8))
-    api.nvim_win_set_config(win, {
-      relative = "editor",
-      width = width,
-      height = height,
-      row = math.max(math.floor((total_lines - height) / 2) - 1, 1),
-      col = math.max(math.floor((cols - width) / 2), 1),
-    })
-
-    vim.bo[buf].modifiable = true
-    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-    vim.bo[buf].modifiable = false
-
-    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    for _, m in ipairs(marks) do
-      pcall(api.nvim_buf_set_extmark, buf, ns, m.row, m.col, {
-        end_col = m.end_col,
-        hl_group = m.hl,
-      })
-    end
-    pcall(api.nvim_win_set_cursor, win, { list_start + selected - 1, 0 })
-  end
-
-  win = api.nvim_open_win(buf, true, {
-    relative = "editor",
-    width = width,
-    height = 10,
-    row = math.max(math.floor((total_lines - 10) / 2) - 1, 1),
-    col = math.max(math.floor((cols - width) / 2), 1),
-    style = "minimal",
-    border = "rounded",
-    title = (" 99 Fix · Pick Diagnostic (%d) "):format(#items),
-    title_pos = "center",
-    zindex = 260,
-  })
-  vim.wo[win].cursorline = true
-  vim.wo[win].wrap = false
-
-  local function close()
-    if api.nvim_win_is_valid(win) then
-      pcall(api.nvim_win_close, win, true)
-    end
+    handle.render(lines, marks, list_start + selected - 1)
   end
 
   local function launch(chosen, extra_note)
-    close()
+    handle.close()
     run_vibe({
       bufnr = bufnr,
       full_path = full_path,
@@ -867,38 +781,50 @@ local function open_picker(bufnr, full_path, items)
     })
   end
 
-  local function bmap(lhs, fn)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true })
-  end
-
   local function step(delta)
-    selected = ((selected - 1 + delta) % #items) + 1
+    local idx = current_index() or selected
+    selected = ((idx - 1 + delta) % #items) + 1
     render()
   end
 
-  bmap("j", function()
+  api.nvim_create_autocmd("CursorMoved", {
+    buffer = handle.buf,
+    callback = function()
+      local idx = current_index()
+      if idx and idx ~= selected then
+        selected = idx
+        render()
+      end
+    end,
+  })
+
+  handle.bmap("j", function()
     step(1)
   end)
-  bmap("<Down>", function()
+  handle.bmap("<Down>", function()
     step(1)
   end)
-  bmap("k", function()
+  handle.bmap("k", function()
     step(-1)
   end)
-  bmap("<Up>", function()
+  handle.bmap("<Up>", function()
     step(-1)
   end)
-  bmap("q", close)
-  bmap("<Esc>", close)
-  bmap("<CR>", function()
-    launch({ items[selected] })
+  handle.bmap("q", handle.close)
+  handle.bmap("<Esc>", handle.close)
+  handle.bmap("<CR>", function()
+    local idx = current_index()
+    if idx then
+      launch({ items[idx] })
+    end
   end)
-  bmap("a", function()
+  handle.bmap("a", function()
     launch(items)
   end)
-  bmap("e", function()
-    local chosen = { items[selected] }
-    close()
+  handle.bmap("e", function()
+    local idx = current_index() or selected
+    local chosen = { items[idx] }
+    handle.close()
     open_text_input("99 Fix · Extra Guidance", "<CR> fix  ·  <Esc>/q back", function(note)
       run_vibe({
         bufnr = bufnr,
@@ -913,7 +839,7 @@ local function open_picker(bufnr, full_path, items)
   end)
 
   for i = 1, math.min(#items, 9) do
-    bmap(tostring(i), function()
+    handle.bmap(tostring(i), function()
       launch({ items[i] })
     end)
   end
@@ -926,8 +852,9 @@ function M.fix(opts)
   opts = opts or {}
 
   -- If a deferred clarification is waiting, surface it immediately.
-  if pending_clarify then
-    open_clarify_popup(pending_clarify)
+  if #pending_clarifies > 0 then
+    local next_payload = table.remove(pending_clarifies, 1)
+    open_clarify_popup(next_payload)
     return
   end
 
@@ -957,6 +884,7 @@ function M.fix(opts)
       local synthetic = {
         {
           lnum = r1 + 1,
+          end_lnum = r2 + 1,
           col = col,
           source = "user",
           severity = vim.diagnostic.severity.INFO,
@@ -989,7 +917,7 @@ end
 
 -- Exposed for tests / programmatic inspection.
 function M._pending_clarify()
-  return pending_clarify
+  return pending_clarifies[1]
 end
 
 return M

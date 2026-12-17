@@ -78,6 +78,18 @@ function M.run()
     return
   end
 
+  -- Save before computing the command so newly added/removed PEP 723 metadata
+  -- affects the very first run.
+  if vim.bo[buf].modified then
+    local ok, err = vim.api.nvim_buf_call(buf, function()
+      return pcall(vim.cmd, "silent update")
+    end)
+    if not ok then
+      vim.notify("Run: failed to save buffer: " .. tostring(err), vim.log.levels.ERROR)
+      return
+    end
+  end
+
   local cmd, cwd = command_for(buf, path)
   if not cmd then
     vim.notify(
@@ -86,17 +98,12 @@ function M.run()
     )
     return
   end
-
-  if vim.bo[buf].modified then
-    vim.api.nvim_buf_call(buf, function()
-      vim.cmd("silent update")
-    end)
-  end
   last_file = buf
 
+  local win = output_window()
   local old_buf = term_buf
   term_buf = vim.api.nvim_create_buf(false, true)
-  local win = output_window()
+  vim.b[term_buf].run_output = true
   if win then
     vim.api.nvim_win_set_buf(win, term_buf)
   else

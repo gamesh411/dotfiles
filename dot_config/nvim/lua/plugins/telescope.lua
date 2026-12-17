@@ -1,26 +1,41 @@
-local telescope = require("telescope")
-local builtin = require("telescope.builtin")
-local leap = require("leap")
+-- Lazy-loaded Telescope setup and keymaps (loads telescope + fzf on first picker).
+local configured = false
 
--- Leap integration: pick results with labels
 local function get_targets(picker)
   local scroller = require("telescope.pickers.scroller")
   local wininfo = vim.fn.getwininfo(picker.results_win)[1]
-  local bottom = wininfo.botline - 2
-  local top = math.max(
-    scroller.top(picker.sorting_strategy, picker.max_results, picker.manager:num_results()),
-    wininfo.topline - 1
-  )
+  if not wininfo then
+    return {}
+  end
+  local num_results = picker.manager:num_results()
+  if num_results == 0 then
+    return {}
+  end
+  local top = scroller.top(picker.sorting_strategy, picker.max_results, num_results)
+  local visible_count = math.min(picker.max_results, num_results)
+  -- Convert 0-based result rows [top, top + visible_count - 1] to 1-based buffer lines
+  -- and intersect with the window's visible line range.
+  local first_lnum = math.max(top + 1, wininfo.topline)
+  local last_lnum = math.min(top + visible_count, wininfo.botline)
+  if last_lnum < first_lnum then
+    return {}
+  end
   local targets = {}
-  for lnum = bottom, top, -1 do
-    table.insert(targets, { wininfo = wininfo, pos = { lnum + 1, 1 } })
+  if picker.sorting_strategy == "ascending" then
+    for lnum = first_lnum, last_lnum do
+      table.insert(targets, { wininfo = wininfo, pos = { lnum, 1 } })
+    end
+  else
+    for lnum = last_lnum, first_lnum, -1 do
+      table.insert(targets, { wininfo = wininfo, pos = { lnum, 1 } })
+    end
   end
   return targets
 end
 
 local function pick_with_leap(buf)
   local picker = require("telescope.actions.state").get_current_picker(buf)
-  leap.leap({
+  require("leap").leap({
     targets = get_targets(picker),
     action = function(target)
       picker:set_selection(target.pos[1] - 1)
@@ -29,33 +44,44 @@ local function pick_with_leap(buf)
   })
 end
 
-telescope.setup({
-  defaults = {
-    mappings = {
-      i = { ["<a-o>"] = pick_with_leap },
-    },
-  },
-})
+local function ensure_telescope()
+  if not configured then
+    local telescope = require("telescope")
+    telescope.setup({
+      defaults = {
+        mappings = {
+          i = { ["<a-o>"] = pick_with_leap },
+        },
+      },
+    })
+    pcall(telescope.load_extension, "fzf")
+    configured = true
+  end
+  return require("telescope.builtin")
+end
 
-telescope.load_extension("fzf")
+local function picker(name)
+  return function()
+    ensure_telescope()[name]()
+  end
+end
 
--- Keymaps
 local map = vim.keymap.set
-map("n", "<leader>ff", builtin.find_files, { desc = "Find files" })
-map("n", "<leader>fg", builtin.live_grep, { desc = "Live grep" })
-map("n", "<leader>fs", builtin.grep_string, { desc = "Grep word under cursor" })
-map("n", "<leader>fb", builtin.buffers, { desc = "Buffers" })
-map("n", "<leader>fh", builtin.help_tags, { desc = "Help tags" })
-map("n", "<leader>fr", builtin.oldfiles, { desc = "Recent files" })
-map("n", "<leader>fd", builtin.diagnostics, { desc = "Diagnostics" })
+map("n", "<leader>ff", picker("find_files"), { desc = "Find files" })
+map("n", "<leader>fg", picker("live_grep"), { desc = "Live grep" })
+map("n", "<leader>fs", picker("grep_string"), { desc = "Grep word under cursor" })
+map("n", "<leader>fb", picker("buffers"), { desc = "Buffers" })
+map("n", "<leader>fh", picker("help_tags"), { desc = "Help tags" })
+map("n", "<leader>fr", picker("oldfiles"), { desc = "Recent files" })
+map("n", "<leader>fd", picker("diagnostics"), { desc = "Diagnostics" })
 map("n", "<leader>fu", function()
   vim.cmd.packadd("nvim.undotree")
   require("undotree").open()
 end, { desc = "Undo tree" })
-map("n", "<leader>/", builtin.current_buffer_fuzzy_find, { desc = "Fuzzy find in buffer" })
-map("n", "<leader>fS", builtin.lsp_document_symbols, { desc = "Document symbols" })
-map("n", "<leader>fw", builtin.lsp_dynamic_workspace_symbols, { desc = "Workspace symbols" })
-map("n", "<leader>ft", builtin.treesitter, { desc = "Treesitter symbols" })
-map("n", "<leader>fc", builtin.commands, { desc = "Commands" })
-map("n", "<leader>fk", builtin.keymaps, { desc = "Keymaps" })
-map("n", "<leader>f.", builtin.resume, { desc = "Resume last picker" })
+map("n", "<leader>/", picker("current_buffer_fuzzy_find"), { desc = "Fuzzy find in buffer" })
+map("n", "<leader>fS", picker("lsp_document_symbols"), { desc = "Document symbols" })
+map("n", "<leader>fw", picker("lsp_dynamic_workspace_symbols"), { desc = "Workspace symbols" })
+map("n", "<leader>ft", picker("treesitter"), { desc = "Treesitter symbols" })
+map("n", "<leader>fc", picker("commands"), { desc = "Commands" })
+map("n", "<leader>fk", picker("keymaps"), { desc = "Keymaps" })
+map("n", "<leader>f.", picker("resume"), { desc = "Resume last picker" })

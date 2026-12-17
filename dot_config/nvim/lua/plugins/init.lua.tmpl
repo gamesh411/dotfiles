@@ -1,0 +1,130 @@
+local in_vscode = vim.fn.exists("g:vscode") == 1
+
+if not in_vscode then
+  local function run_build(name, cmd, cwd)
+    local res = vim.system(cmd, { cwd = cwd, text = true }):wait()
+    if res.code ~= 0 then
+      local detail = vim.trim(res.stderr ~= "" and res.stderr or res.stdout or "")
+      vim.schedule(function()
+        vim.notify(
+          ("PackChanged: %s build failed (exit %d)%s"):format(name, res.code, detail ~= "" and (": " .. detail) or ""),
+          vim.log.levels.ERROR
+        )
+      end)
+    end
+  end
+
+  -- Registered before vim.pack.add, which fires the install event.
+  vim.api.nvim_create_autocmd("PackChanged", {
+    callback = function(ev)
+      local d = ev.data
+      if d.kind ~= "install" and d.kind ~= "update" then
+        return
+      end
+{{- if eq .chezmoi.os "darwin" }}
+      if d.spec.name == "nvim-mentor" then
+        -- -B: make compares whole-second mtimes, so a checkout in the same
+        -- second as the last build would look up to date; Go's own cache
+        -- keeps the forced build quick.
+        run_build("nvim-mentor", { "make", "-B", "build" }, d.path)
+      elseif d.spec.name == "telescope-fzf-native.nvim" then
+        run_build("telescope-fzf-native.nvim", { "make" }, d.path)
+      end
+{{- else }}
+      if d.spec.name == "telescope-fzf-native.nvim" then
+        run_build("telescope-fzf-native.nvim", { "make" }, d.path)
+      end
+{{- end }}
+      -- blink.cmp is not built here: its library is keyed by the checked-out commit,
+      -- and plugins/blink.lua builds it on the next start when that commit has none.
+    end,
+  })
+{{- if eq .chezmoi.os "darwin" }}
+
+  -- Use the local checkout while global provider routing is under development.
+  local mentor_local = vim.fn.expand("~/projects/nvim-mentor")
+  if vim.fn.filereadable(mentor_local .. "/sidecar/bin/mentor-sidecar") == 1 then
+    vim.opt.runtimepath:prepend(mentor_local)
+  end
+{{- end }}
+
+  vim.pack.add({
+    "https://github.com/ThePrimeagen/99.git",
+    "https://github.com/saghen/blink.cmp.git",
+    "https://github.com/saghen/blink.compat.git",
+    "https://github.com/saghen/blink.lib.git",
+    "https://github.com/catppuccin/nvim.git",
+    "https://github.com/stevearc/conform.nvim.git",
+    "https://github.com/sindrets/diffview.nvim.git",
+    "https://github.com/lewis6991/gitsigns.nvim.git",
+    "https://github.com/matteopolak/jacket.nvim.git",
+    "https://github.com/nvim-lualine/lualine.nvim.git",
+    "https://github.com/nvim-tree/nvim-web-devicons.git",
+    "https://github.com/stevearc/oil.nvim.git",
+    "https://github.com/nvim-lua/plenary.nvim.git",
+    "https://github.com/nvim-telescope/telescope-fzf-native.nvim.git",
+    "https://github.com/nvim-telescope/telescope.nvim.git",
+    "https://github.com/folke/which-key.nvim.git",
+{{- if eq .chezmoi.os "darwin" }}
+    "git@github.com:gamesh411/nvim-mentor.git",
+{{- end }}
+  })
+end
+{{- if eq .chezmoi.os "darwin" }}
+
+-- Use the local checkout while the silent predictor is under development.
+local keytrail = vim.fn.expand("~/projects/keytrail.nvim")
+if vim.fn.filereadable(keytrail .. "/lua/keytrail/predict.lua") == 1 then
+  vim.opt.runtimepath:prepend(keytrail)
+end
+{{- end }}
+
+vim.pack.add({
+  "https://github.com/tpope/vim-repeat.git",
+  "https://github.com/echasnovski/mini.surround.git",
+  "https://github.com/nvim-treesitter/nvim-treesitter.git",
+  "https://github.com/nvim-treesitter/nvim-treesitter-textobjects.git",
+  "https://codeberg.org/andyg/leap.nvim.git",
+{{- if eq .chezmoi.os "darwin" }}
+  "git@github.com:gamesh411/keytrail.nvim.git",
+{{- end }}
+})
+
+require("plugins.treesitter")
+require("plugins.leap")
+require("plugins.surround")
+{{- if eq .chezmoi.os "darwin" }}
+-- Logs how Neovim is driven (keys, commands, mappings) to ~/.local/state/keytrail,
+-- for :Keytrail report. `context` also stores cursor positions and the lines around
+-- them in file buffers, so a review can name the motion a walk amounted to. `coach`
+-- enforces the goals of the last review (keytrail-goals.json next to init.lua).
+-- Set up before the VS Code return so both hosts are logged.
+require("keytrail").setup({ context = true, coach = true, predict = true, tutor = true })
+{{- end }}
+
+if in_vscode then
+  return
+end
+
+-- Colorscheme and which-key groups load first so subsequent plugins inherit them.
+require("plugins.misc")
+require("plugins.lualine")
+require("plugins.oil")
+require("plugins.telescope")
+require("plugins.blink")
+require("plugins.lsp")
+require("plugins.conform")
+require("plugins.gitsigns")
+require("plugins.99")
+{{- if eq .chezmoi.os "darwin" }}
+
+require("mentor").setup({
+  backend = "auto",
+  guardrails = {
+    -- 100 only pauses once the five-hour window is used up, when requests
+    -- would be refused anyway.
+    pause_passive_five_hour = 100,
+    pause_passive_seven_day = 90,
+  },
+})
+{{- end }}

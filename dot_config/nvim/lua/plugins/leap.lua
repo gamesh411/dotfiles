@@ -72,17 +72,25 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
   callback = function()
     local ev = vim.v.event
     local is_search_cmd = (ev.cmdtype == "/") or (ev.cmdtype == "?")
+    if not is_search_cmd or ev.abort then
+      return
+    end
     vim.schedule(function()
-      local cnt = vim.fn.searchcount().total
-      if is_search_cmd and not ev.abort and (cnt > 1) then
-        local labels = leap.opts.safe_labels:gsub("[nN]", "")
-        local vim_opts = { ["wo.conceallevel"] = vim.wo.conceallevel }
-        leap.leap({
-          pattern = vim.fn.getreg("/"),
-          windows = { vim.fn.win_getid() },
-          opts = { safe_labels = "", labels = labels, vim_opts = vim_opts },
-        })
+      local win = vim.api.nvim_get_current_win()
+      if vim.api.nvim_win_get_config(win).relative ~= "" or vim.bo.buftype ~= "" then
+        return
       end
+      local ok, sc = pcall(vim.fn.searchcount)
+      if not ok or type(sc) ~= "table" or (sc.total or 0) <= 1 then
+        return
+      end
+      local labels = leap.opts.safe_labels:gsub("[nN]", "")
+      local vim_opts = { ["wo.conceallevel"] = vim.wo.conceallevel }
+      pcall(leap.leap, {
+        pattern = vim.fn.getreg("/"),
+        windows = { win },
+        opts = { safe_labels = "", labels = labels, vim_opts = vim_opts },
+      })
     end)
   end,
 })

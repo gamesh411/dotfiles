@@ -1,4 +1,4 @@
--- Colorscheme (load first)
+-- Colorscheme (loaded first from plugins/init.lua)
 require("catppuccin").setup({
   flavour = "mocha",
 })
@@ -7,7 +7,7 @@ vim.cmd.colorscheme("catppuccin")
 -- Which-key
 local wk = require("which-key")
 wk.setup({})
-wk.add({
+local wk_groups = {
   { "<leader>f", group = "Find" },
   { "<leader>s", group = "Session" },
   { "<leader>g", group = "Git" },
@@ -17,12 +17,14 @@ wk.add({
   { "<leader>,", group = "Config" },
   { "<leader>b", group = "Buffer" },
   { "<leader>a", group = "AI (99)" },
-  { "<leader>k", group = "Keytrail" },
   { "<leader>u", group = "Toggle" },
-})
+}
+if vim.fn.exists(":Keytrail") == 2 then
+  wk_groups[#wk_groups + 1] = { "<leader>k", group = "Keytrail" }
+end
+wk.add(wk_groups)
 
--- Diffview
-require("diffview").setup({})
+-- Diffview lazy-loads itself on its user commands; no eager setup needed.
 vim.keymap.set("n", "<leader>gdo", "<cmd>DiffviewOpen<cr>", { desc = "Open diffview" })
 vim.keymap.set("n", "<leader>gdc", "<cmd>DiffviewClose<cr>", { desc = "Close diffview" })
 vim.keymap.set("n", "<leader>gdh", "<cmd>DiffviewFileHistory %<cr>", { desc = "File history" })

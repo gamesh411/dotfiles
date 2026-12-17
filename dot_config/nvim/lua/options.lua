@@ -1,7 +1,6 @@
 vim.opt.tabstop = 4
 vim.opt.shiftwidth = 4
 vim.opt.expandtab = true
-vim.opt.smartindent = true
 
 vim.opt.ignorecase = true
 vim.opt.smartcase = true
@@ -16,6 +15,13 @@ vim.opt.timeoutlen = 400
 if vim.g.vscode then
   return
 end
+
+-- Oil replaces netrw; skip unused built-in plugins at startup.
+vim.g.loaded_netrw = 1
+vim.g.loaded_netrwPlugin = 1
+vim.g.loaded_tutor_mode_plugin = 1
+
+vim.opt.sessionoptions = { "buffers", "curdir", "folds", "help", "tabpages", "winsize" }
 
 vim.opt.number = true
 vim.opt.relativenumber = true

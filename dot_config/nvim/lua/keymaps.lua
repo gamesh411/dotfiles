@@ -1,8 +1,12 @@
 local map = vim.keymap.set
 
 -- Editing motions that work in both standalone Neovim and vscode-neovim
-map("v", "K", ":m '<-2<cr>gv=gv", { silent = true, desc = "Move selection up" })
-map("v", "J", ":m '>+1<cr>gv=gv", { silent = true, desc = "Move selection down" })
+map("x", "K", function()
+  require("move").vertical(-1)
+end, { silent = true, desc = "Move selection up" })
+map("x", "J", function()
+  require("move").vertical(1)
+end, { silent = true, desc = "Move selection down" })
 map("x", "H", function()
   require("move").horizontal(-1)
 end, { silent = true, desc = "Move selection left" })
@@ -19,19 +23,16 @@ map("n", "N", "Nzzzv", { desc = "Prev match (centered)" })
 
 map("x", "<leader>p", [["_dP]], { desc = "Paste (keep register)" })
 
-map({ "n", "v" }, "<leader>y", [["+y]], { desc = "Yank to clipboard" })
-map("n", "<leader>Y", [["+Y]], { desc = "Yank line to clipboard" })
-
 map("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear search highlight" })
 
-map({ "n", "v" }, ";", ":", { desc = "Command mode" })
+map({ "n", "x" }, ";", ":", { desc = "Command mode" })
 
 map("i", "<S-BS>", "<BS>", { desc = "Backspace (ignore stray Shift)" })
 
 map("n", "<leader>w", "<cmd>update<cr>", { desc = "Save" })
-map({ "n", "i" }, "<C-s>", "<cmd>w<cr>", { desc = "Save" })
-map("x", "<C-s>", "<Esc><cmd>w<cr>", { desc = "Save" })
-map({ "n", "i" }, "<D-s>", "<cmd>w<cr>", { desc = "Save" })
+map({ "n", "i" }, "<C-s>", "<cmd>update<cr>", { desc = "Save" })
+map("x", "<C-s>", "<Esc><cmd>update<cr>", { desc = "Save" })
+map({ "n", "i" }, "<D-s>", "<cmd>update<cr>", { desc = "Save" })
 
 -- Window / terminal / session / buffer UI is owned by the host editor
 if vim.g.vscode then
@@ -89,5 +90,7 @@ map("n", "<leader>ss", function()
   require("session").save()
 end, { desc = "Save session (cwd)" })
 
-map("n", "<leader>kt", "<cmd>Keytrail tutor<cr>", { desc = "Keytrail tutor" })
-map("n", "<leader>kr", "<cmd>Keytrail report 7<cr>", { desc = "Keytrail report (7d)" })
+if vim.fn.exists(":Keytrail") == 2 then
+  map("n", "<leader>kt", "<cmd>Keytrail tutor<cr>", { desc = "Keytrail tutor" })
+  map("n", "<leader>kr", "<cmd>Keytrail report 7<cr>", { desc = "Keytrail report (7d)" })
+end

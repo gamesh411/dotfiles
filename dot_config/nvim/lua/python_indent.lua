@@ -50,6 +50,22 @@ local function is_dedent_opener(kind, code)
   return false
 end
 
+local function is_case_clause(line)
+  -- `case` is a PEP 634 soft keyword: reject ordinary variable/assignment/attribute
+  -- uses like `case = 2`, `case += 1`, `case.foo`, `case: int = 1`.
+  local rest = line:match("^%s*case%s+(.+)$")
+  if not rest then
+    return false
+  end
+  if rest:match("^[=:,%)%]]") or rest:match("^[+%-%*/%%&|^@]=?") or rest:match("^<<=") or rest:match("^>>=") then
+    return false
+  end
+  if rest:match("^//=") or rest:match("^%*%*=") then
+    return false
+  end
+  return true
+end
+
 local function dedent_kind(line)
   if line:match("^%s*elif%f[^%w_]") then
     return "elif"
@@ -59,7 +75,7 @@ local function dedent_kind(line)
     return "except"
   elseif line:match("^%s*finally%f[^%w_]") then
     return "finally"
-  elseif line:match("^%s*case%f[^%w_]") then
+  elseif is_case_clause(line) then
     return "case"
   end
   return nil
@@ -185,8 +201,9 @@ local function scan_lines(start_lnum, end_lnum)
   return triple ~= nil, stack, info
 end
 
-local function find_matching_block(lnum, max_indent, kind, info)
+local function find_matching_block(lnum, max_indent, kind, info, sw)
   local r = lnum - 1
+  local case_candidate = nil
   while r >= 1 do
     if info[r] and info[r].closed_from and info[r].closed_from < r then
       r = info[r].closed_from
@@ -196,7 +213,21 @@ local function find_matching_block(lnum, max_indent, kind, info)
       local code = info[r] and info[r].code or raw:gsub("#.*$", "")
       if not code:match("^%s*$") then
         local ind = vim.fn.indent(r)
-        if ind < max_indent then
+        if kind == "case" then
+          if ind < max_indent then
+            if is_case_clause(code) and code:match(":%s*$") then
+              if not case_candidate then
+                case_candidate = ind
+              end
+              max_indent = ind
+            elseif code:match("^%s*match%f[^%w_]") and code:match(":%s*$") then
+              return case_candidate or (ind + sw)
+            else
+              -- Reached a non-match enclosing block; this `case` is not inside a `match`.
+              return nil
+            end
+          end
+        elseif ind < max_indent then
           if is_dedent_opener(kind, code) then
             return ind
           end
@@ -278,14 +309,17 @@ function M.indent()
   -- Current line starts with a dedenting clause keyword (`elif`, `else`, `except`, `finally`, `case`).
   local kind = dedent_kind(line)
   if kind then
-    if is_one_liner_header(plcode) then
+    if kind ~= "case" and is_one_liner_header(plcode) then
       return plindent
     end
-    local target = find_matching_block(lnum, plindent, kind, info) or math.max(plindent - sw, 0)
-    if vim.fn.indent(lnum) <= target then
-      return -1
+    local matched = find_matching_block(lnum, plindent, kind, info, sw)
+    if matched or kind ~= "case" then
+      local target = matched or math.max(plindent - sw, 0)
+      if vim.fn.indent(lnum) <= target then
+        return -1
+      end
+      return target
     end
-    return target
   end
 
   -- Previous statement exits the current block (`return`, `break`, `continue`, `raise`, `pass`).

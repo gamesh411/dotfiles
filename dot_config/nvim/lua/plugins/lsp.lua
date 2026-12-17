@@ -4,7 +4,7 @@ local uv_script = require("uv_script")
 vim.lsp.config("clangd", {
   cmd = { "clangd" },
   filetypes = { "c", "cpp", "objc", "objcpp" },
-  root_markers = { "compile_commands.json", ".clangd", ".git" },
+  root_markers = { { "compile_commands.json", ".clangd" }, ".git" },
   capabilities = capabilities,
 })
 
@@ -54,6 +54,9 @@ vim.lsp.config("basedpyright", {
   -- so they get their own client pointed at the script environment's interpreter.
   root_dir = function(bufnr, on_dir)
     local path = vim.api.nvim_buf_get_name(bufnr)
+    if path == "" then
+      return
+    end
     local root = python_root(bufnr, path)
     if not uv_script.is_script(path) then
       return on_dir(root)
@@ -61,12 +64,17 @@ vim.lsp.config("basedpyright", {
     uv_script.python(
       path,
       vim.schedule_wrap(function(python, err)
-        if not python then
-          vim.notify("uv script environment unavailable: " .. vim.trim(err), vim.log.levels.WARN)
-          return on_dir(root)
-        end
-        if not vim.api.nvim_buf_is_valid(bufnr) then
+        if
+          not vim.api.nvim_buf_is_valid(bufnr)
+          or not vim.api.nvim_buf_is_loaded(bufnr)
+          or vim.api.nvim_buf_get_name(bufnr) ~= path
+          or vim.bo[bufnr].filetype ~= "python"
+        then
           return
+        end
+        if not python then
+          vim.notify("uv script environment unavailable: " .. vim.trim(err or "unknown error"), vim.log.levels.WARN)
+          return on_dir(root)
         end
         local config = vim.deepcopy(vim.lsp.config.basedpyright)
         config.root_dir = vim.fs.dirname(path)
@@ -82,10 +90,11 @@ vim.lsp.config("basedpyright", {
 vim.lsp.config("lua_ls", {
   cmd = { "lua-language-server" },
   filetypes = { "lua" },
-  root_markers = { ".luarc.json", "stylua.toml", ".git" },
+  root_markers = { { ".luarc.json", ".luarc.jsonc", "stylua.toml" }, ".git" },
   capabilities = capabilities,
   settings = {
     Lua = {
+      runtime = { version = "LuaJIT" },
       workspace = {
         checkThirdParty = false,
         library = { vim.env.VIMRUNTIME },
@@ -105,14 +114,14 @@ vim.lsp.config("ols", {
 vim.lsp.config("rust_analyzer", {
   cmd = { "rust-analyzer" },
   filetypes = { "rust" },
-  root_markers = { "rust-project.json", ".git" },
+  root_markers = { { "Cargo.toml", "rust-project.json" }, ".git" },
   capabilities = capabilities,
 })
 
 vim.lsp.config("zls", {
   cmd = { "zls" },
   filetypes = { "zig" },
-  root_markers = { "zls.json", "build.zig", ".git" },
+  root_markers = { { "zls.json", "build.zig" }, ".git" },
   capabilities = capabilities,
 })
 

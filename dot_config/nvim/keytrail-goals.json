@@ -2,7 +2,7 @@
   "version": 1,
   "reviewed": "2026-12-16",
   "next_review": "2026-12-23",
-  "exclude_ft": [],
+  "exclude_ft": ["gitcommit", "gitrebase"],
   "rules": [
     {
       "id": "vertical-walk",

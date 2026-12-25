@@ -140,6 +140,8 @@ Use the minimum remaining allowance across the common session/week and applicabl
 Follow the task table in [the delegation policy](DELEGATION.md#choose-the-worker).
 A partial result intentionally exits zero, so inspect JSON status fields and observation times.
 Respect server retry delays after a quota error.
+When a worker exits with a provider error, follow [the fallback rule](DELEGATION.md#when-a-provider-fails).
+For a saved error log, `agent-capacity --record-failure grok/grok-4.7 --failure-reason auto < work/worker-error.txt` classifies the text without storing it.
 
 Chezmoi manages `~/.local/bin/agent-capacity`, its standard-library modules under `~/.local/lib/agent_capacity/`, both shared delegation documents, and the existing native instruction pointers.
 Deploy the helper and modules together.
@@ -153,7 +155,7 @@ Windows and Linux have not been live-tested with this Grok Build setup.
 
 Sign in to each provider locally on each machine.
 Credentials, trust decisions and usage snapshots stay local.
-The helper's only persistent file is the Claude statusline record.
+The helper keeps two persistent files under `~/.cache/agent-capacity/`: the Claude statusline record and `route-failures.json`, which holds the provider, model, reason and expiry of recent failures.
 
 ## Tool upkeep and shared instructions
 

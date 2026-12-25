@@ -45,7 +45,8 @@ Follow the current host's tool and permission rules.
 In T3 Code, let its instructions decide between native workers and `delegate_task`.
 Check `orchestrator_capabilities` as directed and match the actual provider, model and options using the [provider table](../../DELEGATION.md#t3-code).
 T3 may still call Grok Build `cursor`.
-Never silently switch providers or start a CLI after a T3 dispatch failure.
+If a provider fails, [record it and use the next best](../../DELEGATION.md#when-a-provider-fails) without asking, then report the switch.
+In T3 Code dispatch the replacement through T3 as well and never start a CLI instead.
 
 Outside T3, use a matching native worker or the [CLI recipes](../../DELEGATION-CLI.md).
 Name the model on each dispatch.

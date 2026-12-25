@@ -13,6 +13,7 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "dot_local/lib"))
 CLI = runpy.run_path(str(ROOT / "dot_local/bin/executable_agent-capacity"))
 SPEC = importlib.util.spec_from_file_location("capacity_routing_grok", ROOT / "dot_local/lib/agent_capacity/routing.py")
 assert SPEC and SPEC.loader

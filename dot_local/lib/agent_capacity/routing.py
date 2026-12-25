@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 import math
 import re
 
+from agent_capacity.failures import blocks
+
 
 def _now():
     return datetime.now(timezone.utc)
@@ -346,6 +348,8 @@ def recommendations(report, task, reserve_percent=15, max_age_seconds=600):
                     reasons.append("grok_model_not_latest")
             if rank is None:
                 reasons.append("unsuitable_task_class")
+            if any(blocks(row, name, entry["id"]) for row in report.get("recent_failures", [])):
+                reasons.append("recent_failure")
             if _auth_failure(provider):
                 reasons.append("authentication_unavailable")
             if not advertised or provider.get("models", {}).get("status") != "ok":

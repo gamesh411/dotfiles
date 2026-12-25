@@ -869,6 +869,11 @@ def brief_quota(result, automatic, unverified):
     return "; ".join(parts)
 
 
+def brief_failure(row):
+    until = datetime.fromtimestamp(row["until"], timezone.utc).strftime("%Y-%m-%d %H:%MZ")
+    return row["provider"] + ("/" + row["model"] if row["model"] else "") + " (" + row["reason"] + ") until " + until
+
+
 def brief_summary(report, inside_t3=False):
     """Show every subscription window independently of which models qualified."""
     routes = report["routing_by_task"]
@@ -886,15 +891,27 @@ def brief_summary(report, inside_t3=False):
             pick = route(unverified) + " (unverified), else " + pick
         suggestions.append(task + " " + pick)
     checked = " at " + report["checked_at"] if report.get("checked_at") else ""
-    return ("Delegation capacity remaining" + checked + " (read-only, no inference): " + "; ".join(parts)
+    failed = report.get("recent_failures")
+    skipped = ". Skipped after recent failures: " + "; ".join(map(brief_failure, failed)) if failed else ""
+    return ("Delegation capacity remaining" + checked + " (read-only, no inference): " + "; ".join(parts) + skipped
             + ". Suggested workers: " + "; ".join(suggestions)
             + ". Rank native subagents and other workers by quality, then spare quota before reset,"
-            + " then estimated cost. Check unverified picks before dispatch. Grok Build covers Grok models only."
+            + " then estimated cost. Check unverified picks before dispatch."
+            + " If a worker's provider fails, record it with agent-capacity --record-failure and use the next best."
+            + " Grok Build covers Grok models only."
             + (" Follow T3 Code's native vs delegate_task rules. Confirm Grok Build's provider ID"
                " (often cursor) in orchestrator_capabilities." if inside_t3 else ""))
 
 
 PROVIDERS = ("codex", "claude", "grok", "antigravity")
+
+
+def failed_route(value):
+    provider, _, model = value.partition("/")
+    provider = "grok" if provider == "cursor" else provider
+    if provider not in PROVIDERS or (model and not identifier(model)):
+        raise argparse.ArgumentTypeError("expected PROVIDER or PROVIDER/MODEL with a provider from " + ", ".join(PROVIDERS))
+    return provider, model or None
 
 
 def positive_timeout(value):
@@ -918,7 +935,23 @@ def main():
     parser.add_argument("--brief", action="store_true", help="One-line SessionStart summary with advice for every task class; silent inside workers")
     parser.add_argument("--record-claude-statusline", action="store_true",
                         help="Claude Code statusLine command: record the live rate limits from stdin; prints nothing")
+    parser.add_argument("--record-failure", type=failed_route, metavar="PROVIDER[/MODEL]",
+                        help="A real request to this route failed: skip it for a while so the next best is used")
+    parser.add_argument("--failure-reason", choices=("access", "limit", "error", "auto"), default="error",
+                        help="access: login, billing or subscription (12 h, whole provider); limit: spent allowance (10 min, its pool);"
+                             " error: anything else (10 min, that model); auto: classify the error text on stdin without storing it")
+    parser.add_argument("--clear-failure", type=failed_route, metavar="PROVIDER", help="The provider works again: forget its failures")
     args = parser.parse_args()
+    if args.record_failure or args.clear_failure:
+        from agent_capacity import failures
+        if args.clear_failure:
+            failures.clear(args.clear_failure[0])
+        if args.record_failure:
+            reason = args.failure_reason
+            if reason == "auto":
+                reason = failures.classify(sys.stdin.read(1024 * 1024))
+            print("Skipping " + brief_failure(failures.record(*args.record_failure, reason)))
+        return 0
     if args.record_claude_statusline:
         # Anything printed would show in Claude's status line, and a failure must never break it.
         from agent_capacity.claude import record_statusline
@@ -952,6 +985,8 @@ def main():
     with ThreadPoolExecutor(max_workers=len(providers)) as pool:
         results = list(pool.map(probe, providers))
     report = {"schema_version": 3, "checked_at": utc_now(), "no_inference": True, "providers": results}
+    from agent_capacity.failures import active
+    report["recent_failures"] = active()
     from agent_capacity.routing import recommendations
     if args.task:
         report["routing"] = recommendations(report, args.task, args.reserve_percent)

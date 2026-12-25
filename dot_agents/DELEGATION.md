@@ -98,6 +98,27 @@ For substantial jobs note the actual provider, model, effort, elapsed time, acce
 Only attribute a change to that job if no reset or concurrent use intervened.
 Keep observations local to the task.
 
+## When a provider fails
+
+This is a standing rule for every AI route: if the chosen provider does not work, use the next best one.
+The user keeps lapsed subscriptions configured on purpose, so never remove or disable a provider because it fails.
+A capacity probe can report healthy quota for a suspended subscription, so only a real request proves that a route works.
+
+1. Record the failure so other sessions and Neovim skip the route too:
+   `agent-capacity --record-failure <provider>/<model> --failure-reason <access|limit|error>`.
+   Use `access` for login, billing or subscription errors (skips the provider for 12 hours), `limit` for spent allowance (skips its pool for ten minutes, after which the quota probe decides) and `error` for other provider faults (skips that model for ten minutes).
+   Do not record a worker's poor result, a timeout you set, a cancelled job or a permission refusal.
+2. Rerun the helper for the same task class and take the new `routing.recommended`, applying the usual checks to `preferred_unverified`.
+   Failed routes carry the reason `recent_failure`.
+   Never fall back to a route the policy rules out, such as a third-party model on Grok Build or metered usage.
+3. Dispatch the same brief there.
+   If the failed worker could edit files, inspect its partial changes first.
+   Try each provider at most once per job, then take the work back.
+4. Report which provider failed, why, and which one did the work.
+
+Entries expire by themselves, so a renewed subscription returns without any change.
+Run `agent-capacity --clear-failure <provider>` to use it again at once.
+
 ## T3 Code
 
 Use the helper to choose a subscription and model, then obey T3's current dispatch instructions.
@@ -119,8 +140,9 @@ Use the suggested effort, usually low for tiny work and medium otherwise.
 For demanding visual composition, geometry or shader work, raise effort to high when supported and justified by headroom.
 Keep standard speed.
 Never omit the model to inherit a more expensive lead by accident.
-Report unavailable targets and follow the host's failure instructions.
-Do not switch providers or fall back to a shell worker behind T3's back.
+If a target is unavailable or fails, the user's standing request is to [use the next best provider](#when-a-provider-fails).
+Dispatch it through T3 as a new `delegate_task` with an explicit target and report the switch.
+Never fall back to a shell worker behind T3's back.
 
 ## Dispatch and accept
 
@@ -138,5 +160,5 @@ Never spend a model turn to ask about quota, purchase credits, enable overages o
   Never bypass approvals or broaden access.
 - Follow the host's limits and completion protocol.
   Inspect each result and observe the check pass yourself.
-  Retry once if permitted or take the task back.
+  Retry a poor result once if permitted or take the task back.
   Report which model handled each part and what was verified.

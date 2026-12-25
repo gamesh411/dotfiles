@@ -2,11 +2,13 @@
 from datetime import datetime, timedelta, timezone
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "dot_local/lib"))
 SPEC = importlib.util.spec_from_file_location("capacity_routing", ROOT / "dot_local/lib/agent_capacity/routing.py")
 assert SPEC is not None and SPEC.loader is not None
 routing = importlib.util.module_from_spec(SPEC)

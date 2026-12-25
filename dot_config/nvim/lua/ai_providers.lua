@@ -1,6 +1,8 @@
 -- Multi-provider registry, quota-aware AutoBalanceProvider (backed by
 -- ~/.local/bin/agent-capacity), and interactive provider/model/effort picker
--- for ThePrimeagen/99.
+-- for ThePrimeagen/99. Whichever provider is picked, by hand or by quota, a
+-- failure moves the request to the next best one and is recorded with
+-- agent-capacity, so a lapsed subscription can stay configured.
 local api = vim.api
 local ui = require("ui_float")
 
@@ -11,6 +13,9 @@ local ns = api.nvim_create_namespace("ai_providers_ui")
 local CACHE_TTL_SEC = 600 -- 10 minutes, per ~/.agents/DELEGATION.md
 local AGENT_CAPACITY = vim.fn.expand("~/.local/bin/agent-capacity")
 local EFFORT_CYCLE = { "auto", "low", "medium", "high" }
+-- A provider picked by hand is passed over this long after it failed; picking
+-- it again tries it at once.
+local CHOSEN_RETRY_SEC = 600
 local CLAUDE_VERIFIED_ALIASES = { opus = true, sonnet = true, haiku = true }
 
 local OP_TO_TASK = {
@@ -25,6 +30,8 @@ local state = {
   effort_override = nil, -- nil ("auto") | "low" | "medium" | "high"
   explicit_model = nil, -- preserved across effort changes until provider changes
   cache = {}, -- [task] = { fetched_at = epoch_s, data = decoded_json }
+  failed_at = {}, -- [provider key] = epoch_s of the last failure when picked by hand
+  cleared = {}, -- [provider key] = true once a success cleared its recorded failures
   last_route = nil, -- { task, provider, model, effort, remaining, slack, fallback, at }
   providers = {},
   order = {},
@@ -83,14 +90,18 @@ local function candidate_usable(cand, reserve, exec_fn)
 end
 
 -- Pure routing decision from decoded `agent-capacity --json --task <task>`.
+-- Providers in `tried` are left out.
 -- Returns { provider_key, model, effort, service_tier, remaining, slack, fallback }
-function M.pick_route(report, exec_fn)
+function M.pick_route(report, exec_fn, tried)
   exec_fn = exec_fn or vim.fn.executable
   local routing = type(report) == "table" and report.routing or nil
   if type(routing) ~= "table" then
     return nil
   end
   local reserve = routing.reserve_percent or 15
+  local function usable(cand)
+    return candidate_usable(cand, reserve, exec_fn) and not (tried and tried[cand.provider])
+  end
 
   local function to_route(cand)
     return {
@@ -104,14 +115,14 @@ function M.pick_route(report, exec_fn)
     }
   end
 
-  if candidate_usable(routing.preferred_unverified, reserve, exec_fn) then
+  if usable(routing.preferred_unverified) then
     return to_route(routing.preferred_unverified)
   end
-  if candidate_usable(routing.recommended, reserve, exec_fn) then
+  if usable(routing.recommended) then
     return to_route(routing.recommended)
   end
   for _, cand in ipairs(routing.candidates or {}) do
-    if candidate_usable(cand, reserve, exec_fn) then
+    if usable(cand) then
       return to_route(cand)
     end
   end
@@ -129,6 +140,7 @@ local function summarize_quotas(report)
         remaining = math.floor(cand.remaining_percent + 0.5),
         slack = type(cand.slack_percent) == "number" and math.floor(cand.slack_percent + 0.5) or nil,
         model = cand.model_id,
+        failed = vim.tbl_contains(cand.reasons or {}, "recent_failure"),
       }
     end
   end
@@ -172,6 +184,57 @@ end
 
 function M.invalidate_cache()
   state.cache = {}
+end
+
+local function run_capacity(args, stdin, on_done)
+  local bin = capacity_bin()
+  if not bin then
+    if on_done then
+      on_done()
+    end
+    return
+  end
+  vim.system(
+    vim.list_extend({ bin }, args),
+    { text = true, timeout = 5000, stdin = stdin or "" },
+    vim.schedule_wrap(function()
+      M.invalidate_cache()
+      if on_done then
+        on_done()
+      end
+    end)
+  )
+end
+
+-- Tell agent-capacity that a route refused real work, so every client skips it
+-- until the record expires. It has no kiro routes. `on_done` runs once the
+-- record is written, so a probe it starts already sees it.
+local function record_failure(key, model, err, on_done)
+  if key == "kiro" then
+    on_done()
+    return
+  end
+  run_capacity({ "--record-failure", key .. "/" .. model, "--failure-reason", "auto" }, err, on_done)
+end
+
+-- 99 raises an error when a provider process fails, which is noise when
+-- another provider takes over, so an attempt logs that as a warning.
+local function attempt_context(context)
+  return setmetatable({
+    logger = {
+      set_area = function(_, area)
+        local logger = context.logger:set_area(area)
+        return setmetatable({
+          fatal = function(_, ...)
+            logger:warn(...)
+          end,
+        }, { __index = logger })
+      end,
+    },
+    _set_process = function(_, proc)
+      context:_set_process(proc)
+    end,
+  }, { __index = context })
 end
 
 -- Parse `agy models` output (`<id>\t<label>`), ignoring status lines and
@@ -359,12 +422,182 @@ local function build_providers(_99)
     cb({ "grok-4.7" }, nil)
   end
 
-  local by_capacity_key = {
+  local by_key = {
+    kiro = Kiro,
     claude = Claude,
     codex = Codex,
     antigravity = Antigravity,
     grok = Grok,
   }
+
+  -- One 99 request on its way through the providers; each gets at most one try.
+  local function new_run(query, context, observer)
+    return {
+      query = query,
+      context = context,
+      observer = observer,
+      task = OP_TO_TASK[context.operation] or "routine",
+      tried = {},
+      errors = {},
+    }
+  end
+
+  local function complete(run, status, res)
+    run.observer.on_complete(status, res)
+  end
+
+  -- Run on one provider. `on_failed` takes over when it does not work.
+  local function attempt(run, route, on_failed)
+    local context = run.context
+    local key = route.provider_key
+    run.tried[key] = true
+    context.model = route.model
+    context._effort = route.effort
+    context._service_tier = route.service_tier
+    state.last_route = {
+      task = run.task,
+      provider = key,
+      model = route.model,
+      effort = route.effort,
+      remaining = route.remaining,
+      slack = route.slack,
+      fallback = route.fallback or #run.errors > 0,
+      at = os.time(),
+    }
+
+    local query = run.query
+    if #run.errors > 0 then
+      -- An agent that failed midway may have edited files or left a partial
+      -- response, which must not be repeated or read as this one's.
+      vim.fn.delete(context.tmp_file)
+      query = query
+        .. "\nAnother agent started this request and failed. "
+        .. "Check the files for its partial edits before you change anything, and do not apply a change twice."
+    end
+
+    local stderr = {}
+    local observer = vim.tbl_extend("force", run.observer, {
+      on_start = function() end,
+      on_stderr = function(line)
+        stderr[#stderr + 1] = line
+        run.observer.on_stderr(line)
+      end,
+      on_complete = function(status, res)
+        if status ~= "failed" then
+          if status == "success" then
+            state.failed_at[key] = nil
+          end
+          complete(run, status, res)
+          return
+        end
+        -- The provider ran but wrote no response: worth another try elsewhere,
+        -- though no sign that the provider itself is down.
+        local text = vim.trim(table.concat(stderr))
+        run.errors[#run.errors + 1] = key .. ": " .. (text:match("[^\n]+$") or res)
+        if res:find("^process exit code") then
+          record_failure(key, route.model, text ~= "" and text:sub(-4000) or res:sub(-4000), on_failed)
+        else
+          on_failed()
+        end
+      end,
+    })
+    -- vim.system raises when the CLI is not installed.
+    local ok, err = pcall(Base.make_request, by_key[key], query, attempt_context(context), observer)
+    if not ok then
+      run.errors[#run.errors + 1] = key .. ": " .. tostring(err)
+      on_failed()
+    end
+  end
+
+  -- Run on the best provider not yet tried, moving on until one works. Kiro
+  -- comes after everything agent-capacity ranks.
+  local function run_next(run)
+    local function pick(report, err)
+      if run.context:is_cancelled() then
+        complete(run, "cancelled", "")
+        return
+      end
+      run.report = report
+      local route = report and M.pick_route(report, nil, run.tried) or nil
+      if not route and not run.tried.kiro then
+        route = { provider_key = "kiro", model = Kiro._get_default_model(), effort = "medium", fallback = true }
+      end
+      -- With nowhere else to go, the provider picked by hand is still the best bet.
+      if not route and run.passed_over then
+        route, run.passed_over = run.passed_over, nil
+      end
+      if not route then
+        complete(run, "failed", "every AI provider failed\n" .. table.concat(run.errors, "\n"))
+        return
+      end
+      route.effort = state.effort_override or route.effort
+
+      local detail = ("effort: %s"):format(route.effort)
+      if type(route.remaining) == "number" then
+        detail = detail .. (", %d%% rem"):format(math.floor(route.remaining + 0.5))
+      end
+      if type(route.slack) == "number" then
+        detail = detail .. (", slack %+d%%"):format(math.floor(route.slack + 0.5))
+      end
+      if route.fallback then
+        detail = detail .. ", fallback: " .. (err or "no other subscription available")
+      end
+      local note = ("99 auto (%s) -> %s / %s [%s]"):format(run.task, route.provider_key, route.model, detail)
+      if #run.errors > 0 then
+        note = ("99: %s failed, trying the next best (%s)\n%s"):format(
+          run.last_key,
+          run.errors[#run.errors]:sub(1, 200),
+          note
+        )
+      end
+      vim.notify(note, #run.errors > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
+      run.last_key = route.provider_key
+      attempt(run, route, function()
+        run_next(run)
+      end)
+    end
+    -- A failure clears the shared cache, but this run's ranking still stands.
+    if run.report then
+      pick(run.report)
+    else
+      M.fetch_capacity(run.task, {}, pick)
+    end
+  end
+
+  -- A provider picked by hand runs first, then the same chain.
+  for key, provider in pairs(by_key) do
+    function provider.make_request(_, query, context, observer)
+      observer.on_start()
+      local run = new_run(query, context, observer)
+      if os.time() - (state.failed_at[key] or 0) < CHOSEN_RETRY_SEC then
+        run.tried[key] = true
+        run.passed_over = {
+          provider_key = key,
+          model = context.model,
+          effort = provider == Grok and "high" or "medium",
+        }
+        run_next(run)
+        return
+      end
+      run.last_key = key
+      local on_complete = observer.on_complete
+      run.observer = vim.tbl_extend("force", observer, {
+        on_complete = function(status, res)
+          -- A renewed subscription works again: let auto routing use it now.
+          if status == "success" and #run.errors == 0 and key ~= "kiro" and not state.cleared[key] then
+            state.cleared[key] = true
+            run_capacity({ "--clear-failure", key })
+          end
+          on_complete(status, res)
+        end,
+      })
+      attempt(run, { provider_key = key, model = context.model, effort = state.effort_override }, function()
+        state.failed_at[key] = os.time()
+        state.cleared[key] = nil
+        run_next(run)
+      end)
+    end
+  end
 
   -- 6. AutoBalanceProvider (quota-aware dispatcher using agent-capacity)
   local Auto = setmetatable({}, { __index = Base })
@@ -383,76 +616,7 @@ local function build_providers(_99)
   end
   function Auto.make_request(_, query, context, observer)
     observer.on_start()
-    local task = OP_TO_TASK[context.operation] or "routine"
-
-    M.fetch_capacity(task, {}, function(report, err)
-      if context:is_cancelled() then
-        observer.on_complete("cancelled", "")
-        return
-      end
-
-      local route = report and M.pick_route(report) or nil
-      local target_provider, target_model, target_effort, target_tier, note
-
-      if route and by_capacity_key[route.provider_key] then
-        target_provider = by_capacity_key[route.provider_key]
-        target_model = route.model
-        target_effort = state.effort_override or route.effort
-        target_tier = route.service_tier
-        local slack_str = type(route.slack) == "number" and (", slack %+d%%"):format(math.floor(route.slack + 0.5))
-          or ""
-        note = ("99 auto (%s) -> %s / %s [effort: %s, %d%% rem%s]"):format(
-          task,
-          route.provider_key,
-          target_model,
-          target_effort,
-          math.floor((route.remaining or 0) + 0.5),
-          slack_str
-        )
-        state.last_route = {
-          task = task,
-          provider = route.provider_key,
-          model = target_model,
-          effort = target_effort,
-          remaining = route.remaining,
-          slack = route.slack,
-          fallback = false,
-          at = os.time(),
-        }
-      else
-        target_provider = Kiro
-        target_model = Kiro._get_default_model()
-        target_effort = state.effort_override or "medium"
-        local why = err or "all subscription pools below reserve"
-        note = ("99 auto (%s) -> KiroProvider / %s [fallback: %s]"):format(task, target_model, why)
-        state.last_route = {
-          task = task,
-          provider = "kiro",
-          model = target_model,
-          effort = target_effort,
-          fallback = true,
-          at = os.time(),
-        }
-      end
-
-      vim.notify(note, vim.log.levels.INFO)
-      context.model = target_model
-      context._effort = target_effort
-      context._service_tier = target_tier
-
-      local delegated = vim.tbl_extend("force", observer, {
-        on_start = function() end,
-        on_complete = function(status, res)
-          if status == "failed" then
-            -- Force fresh quota probe next time after a failure or limit hit.
-            state.cache[task] = nil
-          end
-          observer.on_complete(status, res)
-        end,
-      })
-
-      target_provider:make_request(query, context, delegated)
-    end)
+    run_next(new_run(query, context, observer))
   end
 
   _99.Providers.CodexProvider = Codex
@@ -630,6 +794,7 @@ function M.select_model(provider_name, on_done)
         return
       end
       handle.close()
+      state.failed_at = {}
       _99.set_provider(provider)
       _99.set_model(model)
       M.sync_mentor(model)
@@ -792,7 +957,10 @@ function M.select_provider()
         if q then
           local slack = q.slack and (" %+d%%"):format(q.slack) or ""
           right = ("%-15s  %3d%% rem%s"):format(def_m, q.remaining, slack)
-          right_hl = q.remaining <= 15 and "DiagnosticWarn" or "DiagnosticOk"
+          right_hl = (q.failed or q.remaining <= 15) and "DiagnosticWarn" or "DiagnosticOk"
+          if q.failed then
+            right = right .. "  failed recently"
+          end
         else
           right = def_m
         end
@@ -822,6 +990,7 @@ function M.select_provider()
     end
     handle.close()
     state.explicit_model = nil
+    state.failed_at = {}
     _99.set_provider(meta.provider)
     M.sync_mentor()
     vim.notify(

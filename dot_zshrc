@@ -224,3 +224,7 @@ BUN_PATH="$HOME/.bun/bin"
 
 
 
+
+
+# Added by Antigravity CLI installer
+export PATH="$HOME/.local/bin:$PATH"

@@ -44,6 +44,13 @@ end
 do
   local clever = require("leap.user").with_traversal_keys
   vim.keymap.set({ "n", "x", "o" }, "<cr>", function()
+    if vim.fn.mode() == "n" and vim.bo.buftype == "" and vim.bo.modifiable then
+      local ok, suggest = pcall(require, "mentor.suggest")
+      if ok and suggest.has() then
+        suggest.accept()
+        return
+      end
+    end
     leap.leap({
       ["repeat"] = true,
       opts = clever("<cr>", "<bs>"),

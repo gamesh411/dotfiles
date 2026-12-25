@@ -92,7 +92,6 @@ vim.pack.add({
 
 require("plugins.treesitter")
 require("plugins.leap")
-require("plugins.surround")
 {{- if eq .chezmoi.os "darwin" }}
 -- Logs how Neovim is driven (keys, commands, mappings) to ~/.local/state/keytrail,
 -- for :Keytrail report. `context` also stores cursor positions and the lines around
@@ -101,6 +100,9 @@ require("plugins.surround")
 -- Set up before the VS Code return so both hosts are logged.
 require("keytrail").setup({ context = true, coach = true, predict = true, tutor = true })
 {{- end }}
+-- After keytrail: both wrap vim.fn.getcharstr, and the surround id hint finds its caller
+-- a few stack frames up, so it should be the outermost wrapper.
+require("plugins.surround")
 
 if in_vscode then
   return
@@ -125,6 +127,30 @@ require("mentor").setup({
     -- would be refused anyway.
     pause_passive_five_hour = 100,
     pause_passive_seven_day = 90,
+  },
+  suggest = {
+    -- Off until toggled with <leader>mS.
+    enabled = false,
+    provider = "openai",
+    debounce_ms = 110,
+    window_before = 10,
+    window_after = 4,
+    warm = false,
+    -- Local llama-server running Sweep Next-Edit 1.5B (Q8_0) on Metal.
+    openai = {
+      base_url = "http://127.0.0.1:8012/v1",
+      model = "sweep-next-edit-1.5b",
+      mode = "sweep",
+    },
+    -- Insert-mode <CR> and <C-e> are wired through blink.cmp in plugins/blink.lua;
+    -- Normal-mode <CR> is composed with Leap repeat in plugins/leap.lua.
+    keymaps = {
+      accept = false,
+      normal_accept = false,
+      dismiss = false,
+      accept_word = "<C-l>",
+      accept_line = "<C-j>",
+    },
   },
 })
 {{- end }}

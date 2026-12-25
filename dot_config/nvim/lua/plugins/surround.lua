@@ -1,4 +1,20 @@
-require("mini.surround").setup({})
+local MiniSurround = require("mini.surround")
+MiniSurround.setup({
+  custom_surroundings = {
+    -- Like the builtin `f` (function call), but with square brackets: a subscript or a
+    -- generic type such as Python's list[int].
+    g = {
+      input = { "%f[%w_%.][%w_%.]+%b[]", "^.-%[().*()%]$" },
+      output = function()
+        local name = MiniSurround.user_input("Name")
+        if name == nil then
+          return nil
+        end
+        return { left = name .. "[", right = "]" }
+      end,
+    },
+  },
+})
 
 -- VS Code draws no Neovim floats, so the id hint below would never be seen there.
 if vim.g.vscode then
@@ -15,6 +31,7 @@ local surround_ids = {
     { "b", "nearest of ) ] }" },
     { "q", "nearest of ' \" `" },
     { "f", "function call" },
+    { "g", "subscript or generic, list[int]" },
     { "t", "tag" },
     { "?", "prompt for left and right" },
     { "other", "that char on both sides" },
@@ -24,6 +41,7 @@ local surround_ids = {
     { ") ] } > b", "brackets" },
     { "q", 'double quotes "' },
     { "f", "function call, prompts for name" },
+    { "g", "list[...] style, prompts for name" },
     { "t", "tag, prompts for name" },
     { "?", "prompt for left and right" },
     { "other", "that char on both sides" },

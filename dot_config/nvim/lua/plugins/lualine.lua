@@ -42,6 +42,15 @@ local function lsp_server()
   return lsp_cache[buf] or ""
 end
 
+local function mentor_suggest()
+  local ok, suggest = pcall(require, "mentor.suggest")
+  if not ok or type(suggest.lualine) ~= "function" then
+    return ""
+  end
+  -- Escape literal '%' (e.g. "kv:64%") so Neovim statusline does not parse "% ".
+  return (suggest.lualine():gsub("%%", "%%%%"))
+end
+
 require("lualine").setup({
   options = {
     theme = "catppuccin-mocha",
@@ -50,7 +59,7 @@ require("lualine").setup({
     lualine_a = { "mode" },
     lualine_b = { "branch", "diff", "diagnostics" },
     lualine_c = { lsp_server },
-    lualine_x = { "filetype" },
+    lualine_x = { mentor_suggest, "filetype" },
     lualine_y = { "progress" },
     lualine_z = { "location" },
   },

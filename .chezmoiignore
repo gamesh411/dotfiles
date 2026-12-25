@@ -48,3 +48,11 @@ tests
 {{ if not (stat (joinPath .chezmoi.homeDir ".grok")) }}
 .grok
 {{ end }}
+
+# launchd agents and the scripts that drive them exist only on macOS.
+{{ if ne .chezmoi.os "darwin" }}
+Library
+.local/bin/claude-transcript-archive
+.local/bin/sweep-*
+.local/bin/zeta-*
+{{ end }}

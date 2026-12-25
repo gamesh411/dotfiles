@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.efulop.claude-transcript-archive</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>{{ .chezmoi.homeDir }}/.local/bin/claude-transcript-archive</string>
+	</array>
+
+	<key>RunAtLoad</key>
+	<true/>
+
+	<!-- Transcripts are pruned on a ~10 day window, so six hours is ample
+	     headroom. launchd fires a missed interval on wake. -->
+	<key>StartInterval</key>
+	<integer>21600</integer>
+
+	<key>StandardErrorPath</key>
+	<string>{{ .chezmoi.homeDir }}/.claude-archive/archive.err</string>
+
+	<key>ProcessType</key>
+	<string>Background</string>
+
+	<key>LowPriorityIO</key>
+	<true/>
+</dict>
+</plist>

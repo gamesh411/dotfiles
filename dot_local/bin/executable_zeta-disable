@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LABEL="com.local.llama-zeta"
+DOMAIN="gui/$(id -u)"
+BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Disable first, so the server stays off at the next login even if stopping it fails.
+launchctl disable "${DOMAIN}/${LABEL}"
+echo "llama-zeta will not start at login (undo with zeta-enable)"
+
+"${BIN_DIR}/zeta-down"

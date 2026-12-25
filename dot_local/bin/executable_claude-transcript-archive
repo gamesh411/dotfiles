@@ -1,0 +1,27 @@
+#!/bin/sh
+# Additively mirror Claude Code session transcripts to cold storage.
+#
+# Claude Code reaps ~/.claude/projects on a rolling window of roughly ten days
+# (see ~/.claude/.last-cleanup). Files that have vanished upstream are precisely
+# what this archive exists to keep, so it must never delete or use --delete.
+#
+# macOS ships openrsync, so flags stay to the common subset.
+
+set -eu
+
+SRC="$HOME/.claude"
+DEST="${CLAUDE_ARCHIVE_DIR:-$HOME/.claude-archive}"
+LOG="$DEST/archive.log"
+
+mkdir -p "$DEST/projects"
+
+rsync -a "$SRC/projects/" "$DEST/projects/"
+
+# Survives project pruning independently, and is a cheap prompt-level index.
+if [ -f "$SRC/history.jsonl" ]; then
+	rsync -a "$SRC/history.jsonl" "$DEST/history.jsonl"
+fi
+
+files=$(find "$DEST/projects" -name '*.jsonl' -type f | wc -l | tr -d ' ')
+size=$(du -sh "$DEST" | cut -f1 | tr -d ' ')
+printf '%s ok files=%s size=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$files" "$size" >>"$LOG"

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LABEL="com.local.llama-zeta"
+PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
+DOMAIN="gui/$(id -u)"
+URL="http://127.0.0.1:8012/v1/models"
+LOG="/tmp/llama-zeta.log"
+
+is_healthy() {
+  curl -sf --max-time 1 "$URL" >/dev/null 2>&1
+}
+
+report_status() {
+  local pid rss_kb rss_gb
+  pid="$(pgrep -f 'llama-server.*--port 8012|llama-server.*8012' | head -n 1 || true)"
+  if [[ -n "$pid" ]]; then
+    rss_kb="$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || echo 0)"
+    rss_gb="$(awk "BEGIN { printf \"%.2f\", ${rss_kb:-0} / 1048576 }")"
+    echo "llama-zeta is running (pid ${pid}, ${rss_gb} GB RSS) at http://127.0.0.1:8012"
+  else
+    echo "llama-zeta is listening at http://127.0.0.1:8012"
+  fi
+}
+
+if is_healthy; then
+  report_status
+  exit 0
+fi
+
+if [[ ! -f "$PLIST" ]]; then
+  echo "error: LaunchAgent plist not found at $PLIST" >&2
+  exit 1
+fi
+
+if launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1; then
+  launchctl kickstart -k "${DOMAIN}/${LABEL}"
+else
+  # Retry briefly in case a recent bootout is still finishing teardown.
+  bootstrapped=0
+  for _ in 1 2 3 4 5; do
+    if launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null; then
+      bootstrapped=1
+      break
+    fi
+    sleep 0.4
+  done
+  if [[ "$bootstrapped" -ne 1 ]]; then
+    launchctl bootstrap "$DOMAIN" "$PLIST"
+  fi
+fi
+
+for _ in $(seq 1 120); do
+  if is_healthy; then
+    report_status
+    exit 0
+  fi
+  sleep 0.25
+done
+
+echo "error: llama-zeta did not become ready within 30s" >&2
+if [[ -f "$LOG" ]]; then
+  tail -n 30 "$LOG" >&2
+fi
+exit 1

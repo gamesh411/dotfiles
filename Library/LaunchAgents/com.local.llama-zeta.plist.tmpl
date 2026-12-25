@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.local.llama-zeta</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/llama-server</string>
+    <string>--host</string>
+    <string>127.0.0.1</string>
+    <string>--port</string>
+    <string>8012</string>
+    <string>-m</string>
+    <string>{{ .chezmoi.homeDir }}/.local/share/llama/models/sweep-next-edit-1.5b.q8_0.v2.gguf</string>
+    <string>--alias</string>
+    <string>sweep-next-edit-1.5b</string>
+    <string>-ngl</string>
+    <string>99</string>
+    <string>-t</string>
+    <string>2</string>
+    <string>--prio</string>
+    <string>2</string>
+    <string>--prio-batch</string>
+    <string>2</string>
+    <string>-c</string>
+    <string>2048</string>
+    <string>-b</string>
+    <string>512</string>
+    <string>-ub</string>
+    <string>128</string>
+    <string>-np</string>
+    <string>1</string>
+    <string>--flash-attn</string>
+    <string>on</string>
+    <string>--cache-reuse</string>
+    <string>32</string>
+    <string>--spec-type</string>
+    <string>ngram-simple</string>
+    <string>--no-webui</string>
+  </array>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/tmp/llama-zeta.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/llama-zeta.log</string>
+</dict>
+</plist>

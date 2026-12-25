@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LABEL="com.local.llama-zeta"
+DOMAIN="gui/$(id -u)"
+BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# launchd refuses to load a disabled agent, so this has to come before zeta-up.
+launchctl enable "${DOMAIN}/${LABEL}"
+echo "llama-zeta will start at login (undo with zeta-disable)"
+
+"${BIN_DIR}/zeta-up"

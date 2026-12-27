@@ -62,6 +62,13 @@ select_map("ai", "@conditional.outer", "Around conditional")
 select_map("ii", "@conditional.inner", "Inside conditional")
 select_map("al", "@loop.outer", "Around loop")
 select_map("il", "@loop.inner", "Inside loop")
+select_map("a=", "@assignment.outer", "Around assignment")
+select_map("i=", "@assignment.rhs", "Assigned value")
+-- Python only, from queries/python/textobjects.scm
+select_map("a.", "@accessor.link", "Around accessor")
+select_map("i.", "@accessor.inner", "Inside accessor")
+select_map("a:", "@annotation.around", "Around type annotation")
+select_map("i:", "@annotation.inner", "Inside type annotation")
 
 -- Goto next/prev start of function/class/argument
 local goto_map = function(lhs, query, backward, desc)

@@ -98,7 +98,15 @@ require("plugins.leap")
 -- them in file buffers, so a review can name the motion a walk amounted to. `coach`
 -- enforces the goals of the last review (keytrail-goals.json next to init.lua).
 -- Set up before the VS Code return so both hosts are logged.
-require("keytrail").setup({ context = true, coach = true, predict = true, tutor = true })
+-- `text` keeps everything typed, terminals and prompts included, and the full text of
+-- every file edited, whatever its path. The logs therefore hold secrets.
+require("keytrail").setup({
+  text = true,
+  context = { exclude = {}, max_line = 2000, sel_lines = 200 },
+  coach = true,
+  predict = true,
+  tutor = true,
+})
 {{- end }}
 -- After keytrail: both wrap vim.fn.getcharstr, and the surround id hint finds its caller
 -- a few stack frames up, so it should be the outermost wrapper.

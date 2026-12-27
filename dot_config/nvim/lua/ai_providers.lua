@@ -394,6 +394,14 @@ local function build_providers(_99)
 
   -- 5. GrokProvider (Grok Build CLI - Grok models only per DELEGATION.md)
   local Grok = setmetatable({}, { __index = Base })
+  -- Ask for the fast tier by name: the default for a plain model id is the
+  -- server's to change. An id that already carries settings is left alone.
+  local function grok_fast(model)
+    if model:match("%]$") or model:match("%-fast$") then
+      return model
+    end
+    return model .. "[fast=true]"
+  end
   function Grok._get_provider_name()
     return "GrokProvider"
   end
@@ -411,7 +419,7 @@ local function build_providers(_99)
       "workspace",
       "--no-subagents",
       "-m",
-      context.model,
+      grok_fast(context.model),
       "--reasoning-effort",
       effective_effort(context, "high"),
       "-p",
